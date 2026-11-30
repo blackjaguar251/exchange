@@ -569,6 +569,7 @@ function AdminPortal({ email, onHome }) {
   const [additionalReceiptRemoving, setAdditionalReceiptRemoving] = useState(null);
   const [primaryReceiptRemoving, setPrimaryReceiptRemoving] = useState(null);
   const [users, setUsers] = useState([]);
+  const [administrators, setAdministrators] = useState([]);
   const [agents, setAgents] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [supportMessages, setSupportMessages] = useState([]);
@@ -681,6 +682,10 @@ function AdminPortal({ email, onHome }) {
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
     .then(result => setUsers(result.users || []))
     .catch(() => setUsers([]));
+  const loadAdministrators = () => fetch('http://localhost:3001/api/admin/administrators', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setAdministrators(result.administrators || []))
+    .catch(() => setAdministrators([]));
   const loadAgents = () => fetch('http://localhost:3001/api/admin/agents', { cache: 'no-store' })
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
     .then(result => setAgents(result.agents || []))
@@ -694,6 +699,26 @@ function AdminPortal({ email, onHome }) {
       .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
       .then(() => { setMessage(`${accountType[0].toUpperCase()}${accountType.slice(1)} deleted.`); return Promise.all([loadUsers(), loadAgents(), loadTransactions(), loadPendingOrders()]); })
       .catch(error => setMessage(error.message || `Could not delete ${accountType}.`))
+      .finally(() => setAccountRemoving(null));
+  };
+  const grantAdminStatus = (email, name) => {
+    if (!window.confirm(`Give administrator access to ${name || email}?`)) return;
+    setAccountRemoving(`promote-${email}`);
+    setMessage('');
+    fetch(`http://localhost:3001/api/admin/users/${encodeURIComponent(email)}/admin-status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ adminstatus: true }) })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setMessage('Administrator access granted.'); return Promise.all([loadUsers(), loadAdministrators()]); })
+      .catch(error => setMessage(error.message || 'Could not grant administrator access.'))
+      .finally(() => setAccountRemoving(null));
+  };
+  const removeAdministrator = (email, name) => {
+    if (!window.confirm(`Delete administrator ${name || email}? This will permanently remove the account.`)) return;
+    setAccountRemoving(`administrator-${email}`);
+    setMessage('');
+    fetch(`http://localhost:3001/api/admin/administrators/${encodeURIComponent(email)}`, { method: 'DELETE' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setMessage('Administrator deleted.'); return Promise.all([loadAdministrators(), loadUsers()]); })
+      .catch(error => setMessage(error.message || 'Could not delete administrator.'))
       .finally(() => setAccountRemoving(null));
   };
   const loadTransactions = () => fetch('http://localhost:3001/api/receipts', { cache: 'no-store' })
@@ -847,13 +872,13 @@ function AdminPortal({ email, onHome }) {
   useEffect(() => {
     if (data?.deduction !== undefined) setDeduction(String(data.deduction));
   }, [data?.deduction]);
-  useEffect(() => { loadUsers(); loadAgents(); loadTransactions(); loadPendingOrders(); loadPromotions(); loadSupportMessages(); loadCryptoWallets(); }, []);
+  useEffect(() => { loadUsers(); loadAdministrators(); loadAgents(); loadTransactions(); loadPendingOrders(); loadPromotions(); loadSupportMessages(); loadCryptoWallets(); }, []);
   useEffect(() => { loadDashboard(); }, [dashboardPeriod]);
   useEffect(() => { const timer = setInterval(() => { loadPendingOrders(); loadTransactions(); loadSupportMessages(); loadDashboard(); }, 8000); return () => clearInterval(timer); }, [dashboardPeriod]);
 
   const refreshAll = () => {
     setRefreshing(true);
-    Promise.all([reload(), loadUsers(), loadAgents(), loadTransactions(), loadPendingOrders(), loadPromotions(), loadSupportMessages(), loadDashboard(), loadCryptoWallets()]).finally(() => setRefreshing(false));
+    Promise.all([reload(), loadUsers(), loadAdministrators(), loadAgents(), loadTransactions(), loadPendingOrders(), loadPromotions(), loadSupportMessages(), loadDashboard(), loadCryptoWallets()]).finally(() => setRefreshing(false));
   };
   const save = event => {
     event.preventDefault();
@@ -1044,8 +1069,10 @@ function AdminPortal({ email, onHome }) {
   ]);
 
   const usersView = h('div', { className: 'admin-view' }, [
-    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER DIRECTORY'), h('h1', null, 'Users'), h('p', { className: 'admin-muted' }, `${customerCount} customer accounts and ${users.length - customerCount} staff accounts.`)]), h('label', { className: 'admin-search' }, [h('span', null, '⌕'), h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: 'Search name, email or phone' })])]),
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER DIRECTORY'), h('h1', null, 'Users'), h('p', { className: 'admin-muted' }, `${customerCount} customer accounts and ${administrators.length} administrator accounts.`)]), h('label', { className: 'admin-search' }, [h('span', null, '⌕'), h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: 'Search name, email or phone' })])]),
+    h('section', { className: 'admin-panel admin-administrators-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ACCESS CONTROL'), h('h2', null, 'Administrator accounts')]), h('span', { className: 'admin-count-tag' }, `${administrators.length} admins`)]), administrators.length ? h('div', { className: 'admin-administrator-list' }, administrators.map(admin => h('article', { className: 'admin-administrator-row', key: admin.email }, [h('div', { className: 'admin-person-cell admin-user-cell' }, [h('span', { className: 'admin-avatar' }, (admin.full_name || admin.email || '?').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, admin.full_name || 'Unnamed admin'), h('small', null, admin.email)])]), h('div', { className: 'admin-account-actions' }, [h('span', { className: 'admin-role role-admin' }, 'Admin'), h('button', { type: 'button', className: 'admin-delete-account', disabled: accountRemoving === `administrator-${admin.email}`, onClick: () => removeAdministrator(admin.email, admin.full_name || admin.email), 'aria-label': `Delete administrator ${admin.full_name || admin.email}` }, accountRemoving === `administrator-${admin.email}` ? '…' : '×')])]))) : h('p', { className: 'admin-muted' }, 'No administrator accounts found.')]),
     h('section', { className: 'admin-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ALL ACCOUNTS'), h('h2', null, 'User directory')]), h('span', { className: 'admin-count-tag' }, `${filteredUsers.length} shown`)]), table(['Name & email', 'Phone', 'Account type', 'Joined'], userRows)]),
+    h('section', { className: 'admin-panel admin-promote-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ROLE MANAGEMENT'), h('h2', null, 'Give administrator access')]), h('span', { className: 'admin-count-tag' }, `${users.length} users`)]), users.length ? h('div', { className: 'admin-promote-list' }, users.map(user => h('div', { className: 'admin-promote-row', key: user.email }, [h('div', { className: 'admin-person-cell admin-user-cell' }, [h('span', { className: 'admin-avatar' }, (user.full_name || user.email || '?').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, user.full_name || 'Unnamed user'), h('small', null, user.email)])]), h('button', { type: 'button', className: 'admin-promote-account', disabled: accountRemoving === `promote-${user.email}`, onClick: () => grantAdminStatus(user.email, user.full_name || user.email) }, accountRemoving === `promote-${user.email}` ? 'Updating…' : 'Make admin')]))) : h('p', { className: 'admin-muted' }, 'No regular users available.')]),
   ]);
 
   const agentsView = h('div', { className: 'admin-view' }, [

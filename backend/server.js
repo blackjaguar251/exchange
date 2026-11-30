@@ -120,6 +120,55 @@ app.get('/api/admin/users', requireAdmin, async (_request, response) => {
   }
 })
 
+app.get('/api/admin/administrators', requireAdmin, async (_request, response) => {
+  try {
+    const result = await pool.query("SELECT email, full_name, role, adminstatus, created_at FROM exchange_users WHERE adminstatus = TRUE ORDER BY created_at ASC")
+    return response.json({ administrators: result.rows })
+  } catch (error) {
+    return response.status(500).json({ error: `Administrator list unavailable: ${error.message}` })
+  }
+})
+
+app.put('/api/admin/users/:email/admin-status', requireAdmin, async (request, response) => {
+  const email = String(request.params.email || '').trim().toLowerCase()
+  const adminstatus = request.body?.adminstatus !== false
+  try {
+    const result = await pool.query("UPDATE exchange_users SET adminstatus = $1 WHERE email = $2 AND role = 'user' RETURNING email, full_name, role, adminstatus", [adminstatus, email])
+    if (!result.rows[0]) return response.status(404).json({ error: 'User account not found' })
+    return response.json({ ok: true, account: result.rows[0] })
+  } catch (error) {
+    return response.status(500).json({ error: `Administrator status could not be updated: ${error.message}` })
+  }
+})
+
+app.delete('/api/admin/administrators/:email', requireAdmin, async (request, response) => {
+  const email = String(request.params.email || '').trim().toLowerCase()
+  if (email === request.authSession.account_email.toLowerCase()) return response.status(400).json({ error: 'You cannot delete the administrator account you are currently using.' })
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const count = await client.query('SELECT COUNT(*)::int AS count FROM exchange_users WHERE adminstatus = TRUE')
+    if (count.rows[0].count <= 1) {
+      await client.query('ROLLBACK')
+      return response.status(409).json({ error: 'At least one administrator account must remain.' })
+    }
+    const account = await client.query('SELECT email FROM exchange_users WHERE email = $1 AND adminstatus = TRUE FOR UPDATE', [email])
+    if (!account.rows[0]) {
+      await client.query('ROLLBACK')
+      return response.status(404).json({ error: 'Administrator account not found' })
+    }
+    await client.query('DELETE FROM exchange_sessions WHERE account_email = $1', [email])
+    await client.query('DELETE FROM exchange_users WHERE email = $1', [email])
+    await client.query('COMMIT')
+    return response.json({ ok: true })
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    return response.status(500).json({ error: `Administrator account could not be deleted: ${error.message}` })
+  } finally {
+    client.release()
+  }
+})
+
 app.delete('/api/admin/users/:email', requireAdmin, async (request, response) => {
   const email = String(request.params.email || '').trim().toLowerCase()
   const client = await pool.connect()
@@ -1475,7 +1524,7 @@ app.listen(port, '0.0.0.0', async () => {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (receipt_id, transaction_link)
     )`)
-    for (const account of [{ email: 'agent@exchange.com', role: 'agent', adminstatus: false }, { email: 'user@exchange.com', role: 'user', adminstatus: false }, { email: 'admin@exchange.com', role: 'agent', adminstatus: true }]) {
+    for (const account of [{ email: 'agent@exchange.com', role: 'agent', adminstatus: false }, { email: 'user@exchange.com', role: 'user', adminstatus: false }]) {
       const passwordHash = await hashPassword('12811281')
       await pool.query('INSERT INTO exchange_users (email, role, password_hash, adminstatus) VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO UPDATE SET adminstatus = EXCLUDED.adminstatus', [account.email, account.role, passwordHash, account.adminstatus])
     }
