@@ -67,8 +67,9 @@ async function refreshUsdtToBirr() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-APIKEY': process.env.P2P_ARMY_API_KEY },
     body: JSON.stringify({ market: 'bingx', fiat: 'ETB', asset: 'USDT', side: 'SELL', limit: 1, amount: 100000 }),
+    signal: AbortSignal.timeout(15000),
   })
-  const data = await upstream.json()
+  const data = await upstream.json().catch(() => ({}))
   if (!upstream.ok || !data.ads?.[0]?.price) throw new Error(data?.errText || 'No BingX P2P price returned')
 
   const price = Number(data.ads[0].price)
@@ -1500,7 +1501,7 @@ app.listen(port, '0.0.0.0', async () => {
     } finally {
       paymentMigration.release()
     }
-    await refreshUsdtToBirr()
+    refreshUsdtToBirr().catch((error) => console.error('Initial USDT/Birr refresh failed:', error.message))
   } catch (error) { console.error('Backend initialization failed:', error.message) }
   setInterval(() => refreshUsdtToBirr().catch((error) => console.error('Scheduled USDT/Birr refresh failed:', error.message)), refreshInterval)
 })
