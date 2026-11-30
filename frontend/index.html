@@ -11,16 +11,31 @@
 <div id="root"></div>
 <script type="module">
 window.EXCHANGE_API_URL = '__EXCHANGE_API_URL__';
-const configuredApi = window.EXCHANGE_API_URL === '__EXCHANGE_API_URL__' ? 'https://exchange-boz3.onrender.com' : window.EXCHANGE_API_URL;
+const configuredApi = window.EXCHANGE_API_URL === '__EXCHANGE_API_URL__' ? '' : window.EXCHANGE_API_URL;
 const nativeFetch = window.fetch.bind(window);
-window.fetch = (input, init) => nativeFetch(typeof input === 'string' ? input.replace('http://localhost:3001', configuredApi) : input, init);
+window.fetch = (input, init = {}) => {
+  const url = typeof input === 'string' ? input.replace('http://localhost:3001', configuredApi) : input;
+  const headers = new Headers(init.headers || {});
+  let session = null;
+  try {
+    session = JSON.parse(localStorage.getItem('exchange_session') || 'null');
+    if (session?.token && String(url).includes('/api/')) headers.set('Authorization', `Bearer ${session.token}`);
+  } catch {}
+  return nativeFetch(url, { ...init, headers }).then(response => {
+    if (response.status === 401 && session?.token && !String(url).includes('/api/login') && !String(url).includes('/api/logout')) {
+      localStorage.removeItem('exchange_session');
+      window.location.reload();
+    }
+    return response;
+  });
+};
 import React from 'https://esm.sh/react@19';
 import { createRoot } from 'https://esm.sh/react-dom@19/client';
-const { createElement: h, useEffect, useMemo, useState } = React;
+const { createElement: h, useEffect, useMemo, useRef, useState } = React;
 const money = v => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const clock = v => v ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
-function Shell({ children, onHome }) { return h('main', { className: 'app' }, [h('div', { className: 'glow glow-one' }), h('div', { className: 'glow glow-two' }), h('section', { className: 'page' }, [h('header', { className: 'topbar' }, [h('button', { className: 'brand brand-button', onClick: onHome }, [h('div', { className: 'brand-mark' }, '↗'), h('div', null, [h('strong', null, 'rate'), h('span', null, 'exchange')])]), h('div', { className: 'live-pill' }, [h('i'), 'LIVE'])]), children])]); }
+function Shell({ children, onHome, user = false }) { return h('main', { className: 'app' }, [h('div', { className: 'glow glow-one' }), h('div', { className: 'glow glow-two' }), h('section', { className: 'page' }, [h('header', { className: `topbar ${user ? 'user-topbar' : ''}` }, [h('button', { className: 'brand brand-button', onClick: onHome }, [h('div', { className: 'brand-mark' }, '↗'), h('div', null, [h('strong', null, 'rate'), h('span', null, 'exchange')])]), h('div', { className: 'live-pill' }, [h('i'), 'LIVE'])]), children])]); }
 
 function useApi(path) { const [data, setData] = useState(null); const [error, setError] = useState(false); const [loading, setLoading] = useState(true); const load = () => { setLoading(true); fetch(`http://localhost:3001${path}`, { cache: 'no-store' }).then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error); return d; }).then(d => { setData(d); setError(false); }).catch(() => setError(true)).finally(() => setLoading(false)); }; useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [path]); return { data, error, loading, reload: load }; }
 
@@ -29,19 +44,1098 @@ function Login({ role, onBack, onLogin, onRegister }) { const [email, setEmail] 
 function Registration({ onBack, onRegistered }) { const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState(''); const [error, setError] = useState(''); const [loading, setLoading] = useState(false); const submit = e => { e.preventDefault(); if (!name.trim()) return setError('Enter your name'); if (password !== confirm) return setError('Passwords do not match'); setLoading(true); fetch('http://localhost:3001/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, phone, password }) }).then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error); return d; }).then(d => onRegistered(d)).catch(e => setError(e.message)).finally(() => setLoading(false)); }; return h(Shell, { onHome: onBack }, h('section', { className: 'form-page' }, [h('button', { className: 'back-button', onClick: onBack }, '← Back'), h('p', { className: 'kicker' }, 'CUSTOMER REGISTRATION'), h('h1', null, 'Create your account.'), h('p', { className: 'subtitle' }, 'Register with your name, phone number, and password.'), h('form', { className: 'form-card', onSubmit: submit }, [h('label', null, ['Full name', h('input', { type: 'text', value: name, onChange: e => setName(e.target.value), placeholder: 'Your full name', required: true })]), h('label', null, ['Phone number', h('input', { type: 'tel', value: phone, onChange: e => setPhone(e.target.value), placeholder: '+1 555 123 4567', required: true })]), h('label', null, ['Password', h('input', { type: 'password', value: password, onChange: e => setPassword(e.target.value), placeholder: 'At least 6 characters', required: true })]), h('label', null, ['Confirm password', h('input', { type: 'password', value: confirm, onChange: e => setConfirm(e.target.value), placeholder: 'Repeat your password', required: true })]), error && h('p', { className: 'form-error' }, error), h('button', { className: 'primary-button', disabled: loading }, loading ? 'Creating account…' : 'Create account')]) ])); }
 
 function SessionBar({ agent }) { return h('div', { className: `session-bar ${agent ? 'agent-session' : ''}` }, [h('i'), h('span', null, agent ? 'Agent session is active' : 'Login saved on this device')]); }
-function History({ items, agent }) { return h('section', { className: `history-card ${agent ? 'agent-history' : ''}` }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, agent ? 'RECEIPTS' : 'SUBMISSIONS'), h('h2', null, agent ? 'Submission history' : 'Your history')]), h('span', null, `${items.length} total`)]), items.length ? items.map(item => h('div', { className: 'history-row', key: item.id }, [h('span', null, agent ? `${item.sender_name || 'Sender'} → ${item.receiver_name || 'Receiver'}` : item.payment_method === 'cashapp' ? 'Cash App' : 'Zelle'), h('small', null, `${agent ? `${item.amount || '—'} USD · ${item.receiver_bank_name || 'Bank'} · ${item.receiver_bank_account || 'Account'} · ` : ''}${agent ? item.payment_method + ' · ' : ''}${new Date(item.created_at).toLocaleString()}`), h('b', null, item.status)])) : h('p', { className: 'empty-history' }, agent ? 'No receipts submitted yet.' : 'Your submitted receipts will appear here.'), agent && h(PaymentAddress)]); }
+function History({ items, agent }) {
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
+  const [profitHistory, setProfitHistory] = useState([]);
+  const [verificationParts, setVerificationParts] = useState([]);
+  const [verificationError, setVerificationError] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  useEffect(() => { if (!agent) return undefined; fetch('http://localhost:3001/api/agent/profit-history', { cache: 'no-store' }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; }).then(result => setProfitHistory(result.months || [])).catch(() => setProfitHistory([])); }, [agent]);
+  const verifyRequest = (url, existing) => existing ? Promise.resolve(existing) : fetch(url, { method: 'POST' }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result.verification || {}; });
+  const verifyReceipt = item => {
+    setSelectedReceipt(item);
+    setVerificationParts([]);
+    setVerificationError('');
+    setVerifying(true);
+    const primary = item.verified_at ? (item.verification_data || { receiver: item.verified_receiver_name, amount: item.verified_amount, currency: item.verified_currency, providerStatus: item.provider_status }) : null;
+    const splitParts = Array.isArray(item.receipt_parts) ? item.receipt_parts : [];
+    Promise.all([
+      verifyRequest(`http://localhost:3001/api/receipts/${item.id}/verify`, primary),
+      ...splitParts.map(part => verifyRequest(`http://localhost:3001/api/receipts/${item.id}/parts/${part.id}/verify`, part.verification)),
+    ])
+      .then(results => setVerificationParts(results))
+      .catch(error => setVerificationError(error.message || 'Could not verify this receipt.'))
+      .finally(() => setVerifying(false));
+  };
+  const closeReceipt = () => { if (!verifying) { setSelectedReceipt(null); setVerificationParts([]); setVerificationError(''); } };
+  const verificationValue = (verification, key) => verification?.[key] ?? verification?.data?.[key] ?? '—';
+  const formattedAmount = verification => {
+    const amount = verificationValue(verification, 'amount');
+    if (amount === '—' || amount === null || amount === undefined) return '—';
+    return `${String(amount).split('.')[0]} ${verificationValue(verification, 'currency')}`;
+  };
+  const formattedPaidAt = verification => {
+    const value = verificationValue(verification, 'time');
+    if (value === '—') return value;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  };
+  const paymentLabel = index => ['PRIMARY PAYMENT', 'SECONDARY PAYMENT', 'THIRD PAYMENT', 'FOURTH PAYMENT', 'FIFTH PAYMENT'][index] || `${index + 1}TH PAYMENT`;
+  const verificationCard = (verification, index) => h('article', { className: 'receipt-part-card', key: index }, [h('p', { className: 'receipt-part-label' }, paymentLabel(index)), h('div', { className: 'receipt-detail-grid' }, [['Receiver full name', verificationValue(verification, 'receiver')], ['Amount', formattedAmount(verification)], ['Paid date & time', formattedPaidAt(verification)], ['Provider status', verificationValue(verification, 'providerStatus')]].map(([label, value]) => h('div', { key: label }, [h('small', null, label), h('strong', null, String(value))]))) ]);
+  return h('section', { className: `history-card ${agent ? 'agent-history' : ''}` }, [
+    agent && h('div', { className: 'agent-profit-board' }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, 'AGENT EARNINGS'), h('h2', null, 'Monthly profit')]), h('span', null, '50% SHARE')]), h('div', { className: 'agent-profit-months' }, profitHistory.map(month => h('div', { className: 'agent-profit-month', key: month.month }, [h('small', null, new Date(month.month).toLocaleDateString([], { month: 'short', year: 'numeric' })), h('strong', null, `${money(month.agent_profit)} USD`), h('span', null, `${month.transfers} transfer${Number(month.transfers) === 1 ? '' : 's'}`)]))), !profitHistory.length && h('p', { className: 'empty-history' }, 'No sent transfers have generated profit yet.')]),
+    h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, agent ? 'RECEIPTS' : 'SUBMISSIONS'), h('h2', null, agent ? 'Submission history' : 'Your history')]), h('span', null, `${items.length} total`)]),
+    items.length ? items.map(item => h('div', { className: 'history-row', key: item.id }, [h('div', { className: 'history-row-main' }, [h('span', null, agent ? `${item.sender_name || 'Sender'} → ${item.receiver_name || 'Receiver'}` : item.payment_method === 'cashapp' ? 'Cash App' : 'Zelle'), h('small', null, `${agent ? `${item.amount || '—'} USD · ${item.receiver_bank_name || 'Bank'} · ${item.receiver_bank_account || 'Account'} · ` : ''}${agent ? item.payment_method + ' · ' : ''}${new Date(item.created_at).toLocaleString()}`)]), h('div', { className: 'history-row-actions' }, [h('b', { className: `receipt-status status-${item.status || 'unknown'}` }, statusLabel(item.status)), !agent && item.status === 'complete' && item.transaction_link && h('button', { type: 'button', className: 'receipt-view-button', onClick: () => verifyReceipt(item) }, 'See receipt')])])) : h('p', { className: 'empty-history' }, agent ? 'No receipts submitted yet.' : 'Your submitted receipts will appear here.'),
+    selectedReceipt && h('div', { className: 'receipt-modal-backdrop', onClick: event => { if (event.target === event.currentTarget) closeReceipt(); } }, h('section', { className: 'receipt-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'receipt-modal-title' }, [h('button', { type: 'button', className: 'receipt-modal-close', onClick: closeReceipt, 'aria-label': 'Close receipt' }, '×'), h('p', { className: 'kicker' }, 'VERIFIED RECEIPTS'), h('h2', { id: 'receipt-modal-title' }, 'Transaction details'), verifying ? h('p', { className: 'receipt-modal-state' }, 'Checking provider receipts…') : verificationError ? h('p', { className: 'form-error' }, verificationError) : h('div', { className: 'receipt-part-list' }, verificationParts.map(verificationCard)) ]))
+  ]);
+}
 
 function PaymentAddress() { const address = '0x4ed3f9dfa33f4391a68a8651777b1e9d7f8e1603'; const [copied, setCopied] = useState(false); const copy = () => navigator.clipboard.writeText(address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }); return h('section', { className: 'wallet-card' }, [h('p', { className: 'kicker' }, 'USDT PAYMENT ADDRESS'), h('span', { className: 'wallet-network' }, 'Ethereum network (ERC-20)'), h('div', { className: 'wallet-row' }, [h('code', null, address), h('button', { type: 'button', onClick: copy }, copied ? 'Copied' : 'Copy')])]); }
 
-function UserPortal({ email, name, onHome }) { const { data } = useApi('/api/usdt-to-birr'); const rate = data ? Number(data.birr) - Number(data.deduction) : null; const [method, setMethod] = useState('zelle'); const [amount, setAmount] = useState(''); const [senderName, setSenderName] = useState(name || ''); const [receiverName, setReceiverName] = useState(''); const [receiverBankName, setReceiverBankName] = useState(''); const [receiverBankAccount, setReceiverBankAccount] = useState(''); const [file, setFile] = useState(null); const [message, setMessage] = useState(''); const [sending, setSending] = useState(false); const [history, setHistory] = useState([]); const loadHistory = () => fetch(`http://localhost:3001/api/receipts?email=${encodeURIComponent(email)}`).then(r => r.json()).then(d => setHistory(d.receipts || [])).catch(() => {}); useEffect(() => { loadHistory(); }, [email]); const submit = e => { e.preventDefault(); if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return setMessage('Enter the total amount sent in USD/USDT.'); if (!senderName.trim() || !receiverName.trim() || !receiverBankName.trim() || !receiverBankAccount.trim()) return setMessage('Complete the sender, receiver, bank name, and bank account fields.'); if (!file) return setMessage('Choose a receipt first.'); setSending(true); const reader = new FileReader(); reader.onload = () => fetch('http://localhost:3001/api/receipts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: email, amount, senderName, receiverName, receiverBankName, receiverBankAccount, paymentMethod: method, fileName: file.name, data: reader.result }) }).then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error); return d; }).then(() => { setMessage('Confirmed — your receipt was submitted.'); setFile(null); loadHistory(); }).catch(err => setMessage(err.message)).finally(() => setSending(false)); reader.readAsDataURL(file); }; return h(Shell, { onHome }, h('section', { className: 'portal-page' }, [h('div', { className: 'portal-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'WELCOME BACK'), h('h2', null, name || email)]), h('button', { className: 'back-button', onClick: onHome }, 'Log out')]), h(SessionBar, { onHome }), h('div', { className: 'mini-rate' }, [h('span', null, 'YOUR RATE'), h('strong', null, rate ? `${money(rate)} ETB` : '—'), h('small', null, 'No transaction fee')]), h('form', { className: 'form-card receipt-form', onSubmit: submit }, [h('p', { className: 'kicker' }, 'PAYMENT RECEIPT'), h('h2', null, 'Confirm your payment'), h('div', { className: 'transfer-fields' }, [h('label', null, ['Total amount sent (USD/USDT)', h('input', { type: 'number', min: '0.01', step: '0.01', value: amount, onChange: e => setAmount(e.target.value), placeholder: 'Enter amount sent', required: true })]), h('label', null, ['Sender name', h('input', { type: 'text', value: senderName, onChange: e => setSenderName(e.target.value), placeholder: 'Your full name', required: true })]), h('label', null, ['Receiver name', h('input', { type: 'text', value: receiverName, onChange: e => setReceiverName(e.target.value), placeholder: 'Receiver full name', required: true })]), h('label', null, ['Receiver bank name', h('input', { type: 'text', value: receiverBankName, onChange: e => setReceiverBankName(e.target.value), placeholder: 'Bank name', required: true })]), h('label', null, ['Receiver bank account', h('input', { type: 'text', value: receiverBankAccount, onChange: e => setReceiverBankAccount(e.target.value), placeholder: 'Bank account number', required: true })])]), h('div', { className: 'payment-choices' }, [h('button', { type: 'button', className: `payment-choice ${method === 'zelle' ? 'selected' : ''}`, onClick: () => setMethod('zelle') }, h('img', { src: './assets/image/zelle.svg', alt: 'Zelle' })), h('button', { type: 'button', className: `payment-choice ${method === 'cashapp' ? 'selected' : ''}`, onClick: () => setMethod('cashapp') }, h('img', { src: './assets/image/cashapp.svg', alt: 'Cash App' }))]), h('label', { className: 'file-label' }, [h('span', null, file ? file.name : 'Upload receipt'), h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,.pdf', onChange: e => setFile(e.target.files[0]) })]), message && h('p', { className: 'form-message' }, message), h('button', { className: 'primary-button', disabled: sending }, sending ? 'Uploading…' : 'Submit receipt')]), h(History, { items: history }), h(PaymentAddress)]) ); }
+function statusLabel(status) { return String(status || 'unknown').replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()); }
 
-function AgentPortal({ email, onHome }) { const { data, error, loading, reload } = useApi('/api/rate'); const [history, setHistory] = useState([]); const [received, setReceived] = useState(''); const [sentCopied, setSentCopied] = useState(false); const loadHistory = () => fetch('http://localhost:3001/api/receipts?role=agent').then(r => r.json()).then(d => setHistory(d.receipts || [])).catch(() => {}); useEffect(() => { loadHistory(); }, []); const price = Number(data?.birr || 0); const deduction = Number(data?.deduction || 0); const margin = price ? (deduction / price) * 100 : 0; const amountToSend = Number(received || 0) * (1 - margin / 200); const copyAmount = () => navigator.clipboard.writeText(amountToSend.toFixed(2)).then(() => { setSentCopied(true); setTimeout(() => setSentCopied(false), 1800); }); return h(Shell, { onHome }, h('section', { className: 'portal-page' }, [h('div', { className: 'portal-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'AGENT DASHBOARD'), h('h2', null, email)]), h('button', { className: 'back-button', onClick: onHome }, 'Log out')]), h(SessionBar, { agent: true, onHome }), h('div', { className: 'agent-rate' }, [h('p', { className: 'kicker' }, 'CURRENT MARKET PRICE'), h('strong', null, loading ? '—' : price ? money(price) : '—'), h('span', null, 'ETB per 1 USD / USDT'), h('div', { className: 'agent-stats' }, [h('div', null, [h('small', null, 'PROFIT MARGIN'), h('b', null, loading ? '—' : `${margin.toFixed(2)}%`)]), h('div', null, [h('small', null, 'CUSTOMER DEDUCTION'), h('b', null, loading ? '—' : `${money(deduction)} ETB`)])]), h('small', null, error ? 'Database unavailable' : `Updated ${clock(data?.created_at)}`)]), h('div', { className: 'agent-calculator' }, [h('p', { className: 'kicker' }, 'SEND MONEY CALCULATOR'), h('label', null, ['TOTAL USD RECEIVED', h('input', { type: 'number', min: '0', step: '0.01', inputMode: 'decimal', value: received, onChange: e => { setReceived(e.target.value); setSentCopied(false); }, placeholder: 'Enter USD amount' })]), h('div', { className: 'calculator-result' }, [h('span', null, 'AMOUNT TO SEND AFTER PROFIT'), h('strong', null, received ? `${amountToSend.toFixed(2)} USD` : '—'), h('button', { type: 'button', className: 'copy-calculation', disabled: !received, onClick: copyAmount }, sentCopied ? 'Copied' : 'Copy amount')]), h('small', null, 'The agent keeps half of the current profit margin.')]), h('button', { className: 'refresh-button', onClick: () => { reload(); loadHistory(); } }, 'Refresh market rate  ↻'), h(History, { items: history, agent: true })])); }
+function BannerCarousel({ promotion }) {
+  const images = Array.isArray(promotion?.images) ? promotion.images : [];
+  const [active, setActive] = useState(0);
+  useEffect(() => { setActive(0); }, [promotion?.updatedAt, images.length]);
+  useEffect(() => {
+    if (images.length < 2) return undefined;
+    const timer = setInterval(() => setActive(index => (index + 1) % images.length), 4500);
+    return () => clearInterval(timer);
+  }, [images.length]);
+  if (!images.length) return h('div', { className: 'home-transaction-placeholder', 'aria-label': 'No promotion banner' });
+  const image = images[active % images.length];
+  return h('section', { className: 'user-banner-carousel', 'aria-label': promotion.topic || 'Promotion banner' }, [
+    h('img', { src: `${configuredApi}${image.url}`, alt: promotion.topic || 'Promotion banner' }),
+    promotion.topic && h('div', { className: 'user-banner-topic' }, promotion.topic),
+    images.length > 1 && h('div', { className: 'user-banner-dots' }, images.map((_item, index) => h('button', { key: index, type: 'button', className: index === active ? 'active' : '', onClick: () => setActive(index), 'aria-label': `Show banner ${index + 1}` }))),
+  ]);
+}
 
-function AdminPortal({ email, onHome }) { const { data, error, loading, reload } = useApi('/api/admin/rate'); const [deduction, setDeduction] = useState('9'); const [message, setMessage] = useState(''); const [history, setHistory] = useState([]); const loadHistory = () => fetch('http://localhost:3001/api/receipts?role=agent').then(r => r.json()).then(d => setHistory(d.receipts || [])).catch(() => {}); useEffect(() => { if (data?.deduction !== undefined) setDeduction(String(data.deduction)); loadHistory(); }, [data]); const save = e => { e.preventDefault(); fetch('http://localhost:3001/api/admin/deduction', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deduction: Number(deduction) }) }).then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error); return d; }).then(() => { setMessage('Saved to database'); reload(); }).catch(err => setMessage(err.message)); }; const raw = data?.birr ? Number(data.birr) : 0; const customer = raw - Number(deduction || 0); return h(Shell, { onHome }, h('section', { className: 'portal-page admin-page' }, [h('div', { className: 'portal-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ADMIN DASHBOARD'), h('h2', null, email)]), h('button', { className: 'back-button', onClick: onHome }, 'Log out')]), h(SessionBar, { agent: true }), h('div', { className: 'admin-circle' }, [h('p', { className: 'kicker' }, 'LIVE MARKET RATE'), h('strong', null, loading ? '—' : money(raw)), h('span', null, 'ETB per 1 USD / USDT'), h('small', null, error ? 'Database unavailable' : `Daily rate · Updated ${clock(data?.created_at)}`)]), h('form', { className: 'admin-controls', onSubmit: save }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER ADJUSTMENT'), h('h2', null, 'Set deduction'), h('span', null, 'This amount is subtracted from the market rate.')]), h('div', { className: 'deduction-control' }, [h('span', null, '−'), h('input', { type: 'number', min: '0', step: '0.01', value: deduction, onChange: e => setDeduction(e.target.value) }), h('span', null, 'ETB')]), h('div', { className: 'admin-preview' }, [h('span', null, 'Customer rate'), h('strong', null, money(customer) + ' ETB')]), message && h('p', { className: 'form-message' }, message), h('button', { className: 'primary-button' }, 'Save adjustment')]), h('button', { className: 'refresh-button', onClick: () => { reload(); loadHistory(); } }, 'Refresh market rate  ↻'), h(History, { items: history, agent: true }) ])); }
+function UserPortal({ email, name, onHome }) {
+  const { data } = useApi('/api/usdt-to-birr');
+  const { data: promotionData } = useApi('/api/promotions');
+  const rate = data ? Number(data.birr) - Number(data.deduction) : null;
+  const userTabStorageKey = `exchange_user_tab_${encodeURIComponent(email || 'account')}`;
+  const [hasStoredTab] = useState(() => Boolean(localStorage.getItem(userTabStorageKey)));
+  const [activeTab, setActiveTab] = useState(() => {
+    const saved = localStorage.getItem(userTabStorageKey);
+    return ['home', 'transaction', 'history', 'contact', 'account'].includes(saved) ? saved : 'home';
+  });
+  const [step, setStep] = useState(1);
+  const [method, setMethod] = useState('zelle');
+  const [amount, setAmount] = useState('');
+  const [senderName, setSenderName] = useState(name || '');
+  const [profileName, setProfileName] = useState(name || '');
+  const [profilePhone, setProfilePhone] = useState(email || '');
+  const [savedProfileName, setSavedProfileName] = useState(name || '');
+  const [savedProfilePhone, setSavedProfilePhone] = useState(email || '');
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profileMessage, setProfileMessage] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteMessage, setDeleteMessage] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [recipients, setRecipients] = useState([]);
+  const [selectedRecipientId, setSelectedRecipientId] = useState('');
+  const [recipientLabel, setRecipientLabel] = useState('');
+  const [recipientMessage, setRecipientMessage] = useState('');
+  const [recipientSaving, setRecipientSaving] = useState(false);
+  const [receiverName, setReceiverName] = useState('');
+  const [receiverBankName, setReceiverBankName] = useState('');
+  const [receiverBankAccount, setReceiverBankAccount] = useState('');
+  const [pendingTransaction, setPendingTransaction] = useState(null);
+  const [remainingMs, setRemainingMs] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [file, setFile] = useState(null);
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const chatMessagesEndRef = useRef(null);
+  const [chatText, setChatText] = useState('');
+  const [chatFile, setChatFile] = useState(null);
+  const [chatError, setChatError] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const banks = [
+    { name: 'Commercial Bank of Ethiopia', image: './assets/image/cbe.jfif' },
+    { name: 'Dashen Bank', image: './assets/image/dashen.png' },
+    { name: 'Wegagen Bank', image: './assets/image/wegagen.jfif' },
+    { name: 'Bank of Abyssinia', image: './assets/image/abyssinia.jfif' },
+  ];
+  const loadHistory = () => fetch(`http://localhost:3001/api/receipts?email=${encodeURIComponent(email)}`)
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setHistory(result.receipts || []))
+    .catch(() => {});
+  const loadMessages = () => fetch('http://localhost:3001/api/messages', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setChatMessages(result.messages || []))
+    .catch(() => {});
+  const readChatFile = fileToRead => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error('The attachment could not be read.'));
+    reader.readAsDataURL(fileToRead);
+  });
+  const sendChatMessage = event => {
+    event.preventDefault();
+    if (!chatText.trim() && !chatFile) return setChatError('Write a message or attach a file.');
+    if (chatFile && chatFile.size > 8 * 1024 * 1024) return setChatError('The attachment must be smaller than 8 MB.');
+    setChatSending(true);
+    setChatError('');
+    const attachment = chatFile ? readChatFile(chatFile).then(data => ({ fileName: chatFile.name, data })) : Promise.resolve({});
+    attachment.then(fileData => fetch('http://localhost:3001/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: chatText, ...fileData }) }))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setChatText(''); setChatFile(null); loadMessages(); })
+      .catch(error => setChatError(error.message || 'Message could not be sent.'))
+      .finally(() => setChatSending(false));
+  };
+  const loadRecipients = () => fetch('http://localhost:3001/api/recipients')
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setRecipients(result.recipients || []))
+    .catch(() => {});
+  const loadPendingTransaction = () => fetch('http://localhost:3001/api/pending-transactions/current', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => {
+      const transaction = result.transaction;
+      if (!transaction) return;
+      setPendingTransaction(transaction);
+      setMethod(transaction.payment_method);
+      setAmount(String(transaction.amount));
+      setSenderName(transaction.sender_name);
+      setReceiverName(transaction.receiver_name);
+      setReceiverBankName(transaction.receiver_bank_name);
+      setReceiverBankAccount(transaction.receiver_bank_account);
+      setStep(transaction.status === 'payment_confirmed' ? 3 : 2);
+      if (!hasStoredTab) setActiveTab('transaction');
+    })
+    .catch(() => {});
+  useEffect(() => { localStorage.setItem(userTabStorageKey, activeTab); }, [userTabStorageKey, activeTab]);
+  useEffect(() => { loadHistory(); loadPendingTransaction(); loadRecipients(); }, [email]);
+  useEffect(() => {
+    if (!chatOpen || chatMinimized) return;
+    const refreshMessages = () => fetch('http://localhost:3001/api/messages', { cache: 'no-store' })
+      .then(response => response.json())
+      .then(result => setChatMessages(result.messages || []))
+      .catch(() => {});
+    const timer = setInterval(refreshMessages, 4000);
+    return () => clearInterval(timer);
+  }, [chatOpen, chatMinimized]);
+  useEffect(() => { chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [chatMessages]);
+
+  const selectRecipient = recipient => {
+    setSelectedRecipientId(String(recipient.id));
+    setRecipientLabel(recipient.label || '');
+    setReceiverName(recipient.receiver_name);
+    setReceiverBankName(recipient.receiver_bank_name);
+    setReceiverBankAccount(recipient.receiver_bank_account);
+    setMessage('');
+  };
+
+  const saveProfile = event => {
+    event.preventDefault();
+    setProfileMessage('');
+    setProfileSaving(true);
+    fetch('http://localhost:3001/api/account/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: profileName, phone: profilePhone }),
+    }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => {
+        setProfileName(result.profile.full_name);
+        setProfilePhone(result.profile.phone_number);
+        setSavedProfileName(result.profile.full_name);
+        setSavedProfilePhone(result.profile.phone_number);
+        setProfileMessage('Account details saved.');
+        setProfileEditing(false);
+        try {
+          const session = JSON.parse(localStorage.getItem('exchange_session') || 'null');
+          if (session) { session.name = result.profile.full_name; session.email = result.profile.phone_number; localStorage.setItem('exchange_session', JSON.stringify(session)); }
+        } catch {}
+      })
+      .catch(error => setProfileMessage(error.message))
+      .finally(() => setProfileSaving(false));
+  };
+
+  const cancelProfileEdit = () => {
+    setProfileName(savedProfileName);
+    setProfilePhone(savedProfilePhone);
+    setProfileMessage('');
+    setProfileEditing(false);
+  };
+
+  const deleteAccount = event => {
+    event.preventDefault();
+    setDeleteMessage('');
+    setDeletingAccount(true);
+    fetch('http://localhost:3001/api/account', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: deletePassword }),
+    }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { localStorage.removeItem('exchange_session'); window.location.reload(); })
+      .catch(error => setDeleteMessage(error.message))
+      .finally(() => setDeletingAccount(false));
+  };
+
+  const saveRecipient = event => {
+    event.preventDefault();
+    setRecipientMessage('');
+    setRecipientSaving(true);
+    fetch('http://localhost:3001/api/recipients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: recipientLabel, receiverName, receiverBankName, receiverBankAccount }),
+    }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => { setRecipients(current => [result.recipient, ...current.filter(item => item.id !== result.recipient.id)]); setRecipientMessage('Recipient saved.'); })
+      .catch(error => setRecipientMessage(error.message))
+      .finally(() => setRecipientSaving(false));
+  };
+
+  const removeRecipient = id => fetch(`http://localhost:3001/api/recipients/${id}`, { method: 'DELETE' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(() => setRecipients(current => current.filter(item => item.id !== id)))
+    .catch(error => setRecipientMessage(error.message));
+
+  useEffect(() => {
+    if (!pendingTransaction || pendingTransaction.status !== 'awaiting_payment') return;
+    let expirationChecked = false;
+    const tick = () => {
+      const remaining = Math.max(0, new Date(pendingTransaction.expires_at).getTime() - Date.now());
+      setRemainingMs(remaining);
+      if (remaining === 0 && !expirationChecked) {
+        expirationChecked = true;
+        fetch('http://localhost:3001/api/pending-transactions/current', { cache: 'no-store' })
+          .then(response => response.json())
+          .then(result => { if (result.transaction?.id === pendingTransaction.id) setPendingTransaction(result.transaction); })
+          .catch(() => {});
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [pendingTransaction?.id, pendingTransaction?.expires_at, pendingTransaction?.status]);
+
+  const processToSend = event => {
+    event.preventDefault();
+    setMessage('');
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return setMessage('Enter a valid amount in USD or USDT.');
+    if (!senderName.trim() || !receiverName.trim() || !receiverBankName || !receiverBankAccount.trim()) return setMessage('Complete your transfer details and choose a bank.');
+    setSending(true);
+    fetch('http://localhost:3001/api/pending-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount, paymentMethod: method, senderName, receiverName, receiverBankName, receiverBankAccount }),
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      return result;
+    }).then(result => {
+      setPendingTransaction(result.transaction);
+      setStep(2);
+      setActiveTab('transaction');
+      setCopied(false);
+    }).catch(error => {
+      setMessage(error.message);
+      if (error.message.includes('already have a transfer')) loadPendingTransaction();
+    }).finally(() => setSending(false));
+  };
+
+  const confirmMoneySent = () => {
+    if (!pendingTransaction || pendingTransaction.status !== 'awaiting_payment') return;
+    setSending(true);
+    setMessage('');
+    fetch(`http://localhost:3001/api/pending-transactions/${pendingTransaction.id}/confirm`, { method: 'POST' })
+      .then(async response => {
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error);
+        return result;
+      })
+      .then(result => { setPendingTransaction(result.transaction); setStep(3); })
+      .catch(error => {
+        setMessage(error.message);
+        if (error.message.includes('expired')) setPendingTransaction({ ...pendingTransaction, status: 'expired' });
+      })
+      .finally(() => setSending(false));
+  };
+
+  const copyPaymentDetails = () => {
+    navigator.clipboard.writeText(pendingTransaction?.payment_recipient || '')
+      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); })
+      .catch(() => setMessage('Copy is unavailable here. Select and copy the payment details instead.'));
+  };
+
+  const submitReceipt = event => {
+    event.preventDefault();
+    setMessage('');
+    if (!file || !pendingTransaction) return setMessage('Choose a receipt image or PDF first.');
+    setSending(true);
+    const reader = new FileReader();
+    reader.onload = () => fetch(`http://localhost:3001/api/pending-transactions/${pendingTransaction.id}/receipt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: file.name, data: reader.result }),
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      return result;
+    }).then(() => {
+      setFile(null);
+      setPendingTransaction(null);
+      setStep(1);
+      loadHistory();
+      setActiveTab('history');
+    }).catch(error => setMessage(error.message)).finally(() => setSending(false));
+    reader.onerror = () => { setMessage('The receipt file could not be read. Please choose it again.'); setSending(false); };
+    reader.readAsDataURL(file);
+  };
+
+  const startNewTransfer = () => {
+    setPendingTransaction(null);
+    setFile(null);
+    setMessage('');
+    setStep(1);
+  };
+  const tabs = [
+    { id: 'home', label: 'Home', icon: '\u2302' },
+    { id: 'transaction', label: 'Transaction', icon: '\u21c4' },
+    { id: 'history', label: 'History', icon: '\u25f7' },
+    { id: 'contact', label: 'Contact', icon: '\u2630' },
+    { id: 'account', label: 'Account', icon: '\u25cb' },
+  ];
+  const firstName = (name || email).split(/[ @]/)[0];
+  const countdown = `${String(Math.floor(remainingMs / 60000)).padStart(2, '0')}:${String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, '0')}`;
+  const warning = h('aside', { className: 'transfer-limit-warning' }, [h('span', null, '!'), h('div', null, [h('strong', null, 'Check your sending limits before paying'), h('p', null, 'Confirm your Zelle or Cash App and bank limits first. We recommend sending $500 USD or less per transfer.')])]);
+  const transferSummary = h('div', { className: 'transfer-summary' }, [
+    h('div', null, [h('small', null, 'AMOUNT'), h('strong', null, `${money(amount)} USD`)]),
+    h('div', null, [h('small', null, 'RECEIVING BANK'), h('strong', null, receiverBankName)]),
+    h('div', null, [h('small', null, 'ACCOUNT NUMBER'), h('strong', null, receiverBankAccount)]),
+  ]);
+
+  return h(Shell, { onHome, user: true }, h('section', { className: 'portal-page user-portal-page' }, [
+    h('div', { className: 'portal-heading user-portal-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'WELCOME BACK'), h('h2', null, name || email)]), h('button', { className: 'back-button user-desktop-logout', onClick: onHome }, 'Log out')]),
+    h('section', { className: `user-tab-view user-home-view ${activeTab === 'home' ? 'is-active' : ''}` }, [
+      h('div', { className: 'user-home-intro' }, [h('span', { className: 'user-home-mark' }, '\u2726'), h('div', null, [h('p', { className: 'kicker' }, 'YOUR EXCHANGE SPACE'), h('h1', null, `Hi${firstName ? `, ${firstName}` : ''}`), h('p', { className: 'admin-muted' }, 'Your rate, payments, and receipts - all in one place.')])]),
+      h('div', { className: 'mini-rate' }, [h('span', null, 'YOUR CURRENT RATE'), h('strong', null, rate ? `${money(rate)} ETB` : '--'), h('small', null, 'For every 1 USD / USDT - No transaction fee')]),
+      h('div', { className: 'user-quick-actions' }, [
+        h('button', { className: 'user-action-card primary', onClick: () => { setMessage(''); setStep(pendingTransaction ? (pendingTransaction.status === 'payment_confirmed' ? 3 : 2) : 1); setActiveTab('transaction'); } }, [h('span', null, '\u21c4'), h('strong', null, pendingTransaction ? 'Continue your transfer' : 'Start a transfer'), h('small', null, pendingTransaction ? `Reference ${pendingTransaction.reference}` : 'Choose a payment method'), h('b', null, '>')]),
+        h('button', { className: 'user-action-card', onClick: () => setActiveTab('history') }, [h('span', null, '\u25f7'), h('strong', null, 'Track your history'), h('small', null, `${history.length} receipt${history.length === 1 ? '' : 's'} submitted`), h('b', null, '>')]),
+      ]),
+      history[0] && h('div', { className: 'user-latest-card' }, [h('div', null, [h('p', { className: 'kicker' }, 'LATEST RECEIPT'), h('strong', null, `${history[0].payment_method === 'cashapp' ? 'Cash App' : 'Zelle'} - ${money(history[0].amount)} USD`)]), h('span', { className: 'admin-status is-pending' }, history[0].status || 'Submitted')]),
+       h(BannerCarousel, { promotion: promotionData }),
+    ]),
+    h('section', { className: `user-tab-view user-transaction-view ${activeTab === 'transaction' ? 'is-active' : ''}` }, step === 1
+      ? h('form', { className: 'form-card receipt-form transfer-setup-form', onSubmit: processToSend }, [
+        h('div', { className: 'transfer-stepper' }, [h('span', { className: 'current' }, [h('b', null, '01'), ' Transfer details']), h('i'), h('span', null, [h('b', null, '02'), ' Send money']), h('i'), h('span', null, [h('b', null, '03'), ' Upload receipt'])]),
+        h('p', { className: 'kicker' }, 'SECURE TRANSFER'),
+        h('h2', null, 'Where should we send your money?'),
+        h('p', { className: 'admin-muted' }, 'Enter the recipient details and choose your deposit method.'),
+        h('div', { className: 'payment-method-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'PAYMENT METHOD'), h('h3', null, 'How do you want to deposit?')]), h('span', null, 'Choose one')]),
+        h('div', { className: 'payment-method-grid' }, [
+          h('button', { type: 'button', className: `payment-method-card ${method === 'zelle' ? 'selected' : ''}`, onClick: () => { setMethod('zelle'); setMessage(''); } }, [h('span', { className: 'payment-method-logo zelle-logo' }, h('img', { src: './assets/image/zelle.webp', alt: '' })), h('span', null, [h('strong', null, 'Zelle'), h('small', null, 'Pay with Zelle')]), h('i', null, method === 'zelle' ? '\u2713' : '')]),
+          h('button', { type: 'button', className: `payment-method-card ${method === 'cashapp' ? 'selected' : ''}`, onClick: () => { setMethod('cashapp'); setMessage(''); } }, [h('span', { className: 'payment-method-logo cashapp-logo' }, h('img', { src: './assets/image/cash_app.png', alt: '' })), h('span', null, [h('strong', null, 'Cash App'), h('small', null, 'Pay with Cash App')]), h('i', null, method === 'cashapp' ? '\u2713' : '')]),
+        ]),
+         recipients.length > 0 && h('label', { className: 'saved-recipient-picker' }, ['SAVED RECIPIENT', h('select', { value: selectedRecipientId, onChange: event => { const selected = recipients.find(item => String(item.id) === event.target.value); if (selected) selectRecipient(selected); else { setSelectedRecipientId(''); setRecipientLabel(''); } } }, [h('option', { value: '' }, 'Choose a saved recipient'), ...recipients.map(recipient => h('option', { key: recipient.id, value: recipient.id }, `${recipient.label || recipient.receiver_name} · ${recipient.receiver_bank_name}`))])]),
+        warning,
+        h('div', { className: 'transfer-fields' }, [
+          h('label', null, ['Amount sent (USD/USDT)', h('input', { type: 'number', min: '0.01', step: '0.01', inputMode: 'decimal', value: amount, onChange: event => setAmount(event.target.value), placeholder: 'Enter amount', required: true })]),
+          h('label', null, ['Sender full name', h('input', { type: 'text', autoComplete: 'name', value: senderName, onChange: event => setSenderName(event.target.value), placeholder: 'Name on your payment account', required: true })]),
+          h('label', null, ['Receiver full name', h('input', { type: 'text', value: receiverName, onChange: event => setReceiverName(event.target.value), placeholder: 'Name of the recipient', required: true })]),
+          h('fieldset', { className: 'bank-picker' }, [h('legend', null, 'Select recipient bank'), h('div', { className: 'bank-option-grid' }, banks.map(bank => h('button', { key: bank.name, type: 'button', className: `bank-option ${receiverBankName === bank.name ? 'selected' : ''}`, onClick: () => setReceiverBankName(bank.name), 'aria-pressed': receiverBankName === bank.name }, [h('img', { src: bank.image, alt: '', className: 'bank-option-logo' }), h('span', null, [h('strong', null, bank.name), h('small', null, bank.name.split(' ')[0])]), h('i', null, receiverBankName === bank.name ? '\u2713' : '')])))]),
+          h('label', null, ['Recipient bank account number', h('input', { type: 'text', inputMode: 'numeric', autoComplete: 'off', value: receiverBankAccount, onChange: event => setReceiverBankAccount(event.target.value), placeholder: 'Enter bank account number', required: true })]),
+        ]),
+        message && h('p', { className: 'form-message', role: 'alert' }, message),
+        h('button', { className: 'primary-button process-transfer-button', disabled: sending }, sending ? 'Creating pending transfer...' : 'Process to send money  >'),
+      ])
+      : step === 2
+        ? h('div', { className: 'form-card receipt-form payment-waiting-view' }, [
+          h('div', { className: 'transfer-stepper' }, [h('span', { className: 'complete' }, [h('b', null, '01'), ' Transfer details']), h('i'), h('span', { className: 'current' }, [h('b', null, '02'), ' Send money']), h('i'), h('span', null, [h('b', null, '03'), ' Upload receipt'])]),
+          h('p', { className: 'kicker' }, 'TRANSFER RESERVED'),
+          h('h2', null, `Send money with ${method === 'cashapp' ? 'Cash App' : 'Zelle'}`),
+          h('p', { className: 'admin-muted' }, `Reference ${pendingTransaction?.reference}. Your assigned payment account is below.`),
+          h('div', { className: `payment-countdown ${pendingTransaction?.status === 'expired' ? 'expired' : ''}` }, [h('span', null, pendingTransaction?.status === 'expired' ? 'PAYMENT WINDOW ENDED' : 'TIME TO SEND PAYMENT'), h('strong', null, pendingTransaction?.status === 'expired' ? 'Expired' : countdown), h('small', null, 'Complete the transfer and confirm it within 1 hour.')]),
+          warning,
+          h('div', { className: 'assigned-payment-card' }, [h('span', { className: `payment-method-logo ${method === 'zelle' ? 'zelle-logo' : 'cashapp-logo'}` }, h('img', { src: method === 'cashapp' ? './assets/image/cash_app.png' : './assets/image/zelle.webp', alt: '' })), h('div', null, [h('small', null, `${pendingTransaction?.agent_name || 'Assigned agent'} - ${method === 'cashapp' ? 'CASH APP' : 'ZELLE'}`), h('strong', null, pendingTransaction?.payment_recipient || '')]), h('button', { type: 'button', className: 'copy-payment-button', onClick: copyPaymentDetails }, copied ? 'Copied' : 'Copy address')]),
+          transferSummary,
+          pendingTransaction?.status === 'expired'
+            ? h('div', { className: 'expired-transfer-notice' }, [h('p', null, 'This payment window expired. If you already sent the money, contact support and share the reference above before starting another transfer.'), h('button', { type: 'button', className: 'secondary-button', onClick: startNewTransfer }, 'Start a new transfer')])
+            : h('div', { className: 'confirm-payment-wrap' }, [h('p', null, 'After you send the payment using the account above, come back here and confirm.'), h('button', { type: 'button', className: 'send-money-confirm-button', disabled: sending, onClick: confirmMoneySent }, [h('span', null, '\u2197'), h('strong', null, sending ? 'Confirming...' : 'I sent the money'), h('small', null, 'Continue to receipt upload')])]),
+          message && h('p', { className: 'form-message', role: 'alert' }, message),
+        ])
+        : h('form', { className: 'form-card receipt-form upload-receipt-view', onSubmit: submitReceipt }, [
+          h('div', { className: 'transfer-stepper' }, [h('span', { className: 'complete' }, [h('b', null, '01'), ' Transfer details']), h('i'), h('span', { className: 'complete' }, [h('b', null, '02'), ' Send money']), h('i'), h('span', { className: 'current' }, [h('b', null, '03'), ' Upload receipt'])]),
+          h('p', { className: 'kicker' }, 'PAYMENT CONFIRMED'),
+          h('h2', null, 'Upload your receipt'),
+          h('p', { className: 'admin-muted' }, `Add proof of payment for ${pendingTransaction?.reference}. The admin team can review it after submission.`),
+          transferSummary,
+          h('label', { className: 'file-label' }, [h('span', null, file ? file.name : 'Choose payment receipt'), h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,.pdf', onChange: event => setFile(event.target.files[0] || null), required: true })]),
+          h('p', { className: 'receipt-after-payment-note' }, 'Accepted formats: PNG, JPG, WEBP, or PDF. Maximum size: 8 MB.'),
+          message && h('p', { className: 'form-message', role: 'alert' }, message),
+          h('button', { className: 'primary-button process-transfer-button', disabled: sending }, sending ? 'Uploading receipt...' : 'Submit receipt'),
+        ])),
+    h('section', { className: `user-tab-view user-history-view ${activeTab === 'history' ? 'is-active' : ''}` }, [h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'YOUR ACTIVITY'), h('h2', null, 'Transaction history'), h('p', { className: 'admin-muted' }, 'Follow the status of your submitted receipts.')]), h(History, { items: history })]),
+    h('section', { className: `user-tab-view user-account-view ${activeTab === 'account' ? 'is-active' : ''}` }, [
+      h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'YOUR PROFILE'), h('h2', null, 'Account'), h('p', { className: 'admin-muted' }, 'Update your personal details and phone number.')]),
+      h('div', { className: 'user-account-card' }, [h('span', { className: 'user-account-avatar' }, (profileName || email || 'U').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, profileName || 'Customer'), h('small', null, profilePhone)])]),
+      profileEditing
+        ? h('form', { className: 'form-card user-account-form', onSubmit: saveProfile }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, 'EDIT PROFILE'), h('h2', null, 'Your information')]), h('span', null, 'Saved securely')]), h('label', null, ['Full name', h('input', { type: 'text', value: profileName, onChange: event => setProfileName(event.target.value), required: true, maxLength: 160 })]), h('label', null, ['Phone number', h('input', { type: 'tel', value: profilePhone, onChange: event => setProfilePhone(event.target.value), required: true, maxLength: 40 })]), profileMessage && h('p', { className: profileMessage.includes('saved') ? 'form-message' : 'form-error' }, profileMessage), h('div', { className: 'profile-form-actions' }, [h('button', { className: 'secondary-button', type: 'button', onClick: cancelProfileEdit }, 'Cancel'), h('button', { className: 'primary-button', disabled: profileSaving }, profileSaving ? 'Saving details...' : 'Save changes')])])
+        : h('section', { className: 'profile-summary-card' }, [h('div', { className: 'profile-summary-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'PERSONAL DETAILS'), h('h2', null, 'Your information')]), h('span', { className: 'profile-status' }, [h('i'), 'Up to date'])]), h('div', { className: 'profile-detail-row' }, [h('span', null, 'Full name'), h('strong', null, profileName || 'Not set')]), h('div', { className: 'profile-detail-row' }, [h('span', null, 'Phone number'), h('strong', null, profilePhone || 'Not set')]), h('button', { className: 'profile-edit-button', type: 'button', onClick: () => { setProfileMessage(''); setProfileEditing(true); } }, ['Edit profile', h('b', null, '→')])]),
+      h('button', { className: 'user-signout-card', type: 'button', onClick: onHome }, [h('span', { className: 'user-signout-icon' }, '↗'), h('span', null, [h('strong', null, 'Sign out'), h('small', null, 'End this session on this device')]), h('b', null, '→')]),
+      h('button', { className: 'user-delete-account-button', type: 'button', onClick: () => { setDeletePassword(''); setDeleteMessage(''); setDeleteAccountOpen(true); } }, 'Delete account'),
+      deleteAccountOpen && h('div', { className: 'account-delete-backdrop', onClick: event => { if (event.target === event.currentTarget && !deletingAccount) setDeleteAccountOpen(false); } }, h('form', { className: 'account-delete-modal', onSubmit: deleteAccount }, [h('span', { className: 'account-delete-icon' }, '!'), h('p', { className: 'kicker' }, 'PERMANENT ACTION'), h('h2', null, 'Delete your account?'), h('p', { className: 'admin-muted' }, 'This permanently removes your profile, saved contacts, transaction history, and active sessions. This cannot be undone.'), h('label', null, ['Enter your password to confirm', h('input', { type: 'password', value: deletePassword, onChange: event => setDeletePassword(event.target.value), autoComplete: 'current-password', required: true, autoFocus: true })]), deleteMessage && h('p', { className: 'form-error' }, deleteMessage), h('div', { className: 'account-delete-actions' }, [h('button', { className: 'secondary-button', type: 'button', onClick: () => setDeleteAccountOpen(false), disabled: deletingAccount }, 'Cancel'), h('button', { className: 'danger-button', disabled: deletingAccount }, deletingAccount ? 'Deleting...' : 'Delete permanently')])])),
+    ]),
+    h('section', { className: `user-tab-view user-contact-view ${activeTab === 'contact' ? 'is-active' : ''}` }, [
+      h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'SAVED CONTACTS'), h('h2', null, 'Contact'), h('p', { className: 'admin-muted' }, 'Choose a saved account or add bank information for family and friends.')]),
+      h('section', { className: 'saved-accounts-panel' }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, 'SAVED ACCOUNT INFORMATION'), h('h2', null, `${recipients.length} saved`)])]), recipients.length > 0 ? h('div', { className: 'saved-recipient-list' }, recipients.map(recipient => h('article', { className: 'saved-recipient-card', key: recipient.id }, [h('div', null, [h('strong', null, recipient.label || recipient.receiver_name), h('small', null, `${recipient.receiver_name} · ${recipient.receiver_bank_name}`), h('code', null, recipient.receiver_bank_account)]), h('button', { type: 'button', className: 'remove-recipient-button', onClick: () => removeRecipient(recipient.id), 'aria-label': `Remove ${recipient.label || recipient.receiver_name}` }, '×')]))) : h('p', { className: 'admin-muted' }, 'No saved accounts yet. Add one below or start a transfer.'),]),
+      h('form', { className: 'form-card saved-recipient-form', onSubmit: saveRecipient }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, 'ADD BANK INFORMATION'), h('h2', null, 'New saved account')])]), h('p', { className: 'admin-muted' }, 'New recipients are also saved automatically when you start a transfer.'), h('label', null, ['Recipient full name', h('input', { type: 'text', value: receiverName, onChange: event => setReceiverName(event.target.value), placeholder: 'Full name', required: true, maxLength: 160 })]), h('fieldset', { className: 'bank-picker' }, [h('legend', null, 'Choose a bank'), h('div', { className: 'bank-option-grid' }, banks.map(bank => h('button', { key: bank.name, type: 'button', className: `bank-option ${receiverBankName === bank.name ? 'selected' : ''}`, onClick: () => setReceiverBankName(bank.name), 'aria-pressed': receiverBankName === bank.name }, [h('img', { src: bank.image, alt: '', className: 'bank-option-logo' }), h('span', null, [h('strong', null, bank.name), h('small', null, bank.name.split(' ')[0])]), h('i', null, receiverBankName === bank.name ? '\u2713' : '')])))]), h('label', null, ['Bank account number', h('input', { type: 'text', inputMode: 'numeric', value: receiverBankAccount, onChange: event => setReceiverBankAccount(event.target.value), placeholder: 'Account number', required: true, maxLength: 120 })]), recipientMessage && h('p', { className: recipientMessage.includes('saved') ? 'form-message' : 'form-error' }, recipientMessage), h('button', { className: 'primary-button', disabled: recipientSaving }, recipientSaving ? 'Saving recipient...' : 'Save recipient')]),
+    ]),
+    chatOpen && !chatMinimized && h('div', { className: 'chat-modal-backdrop' }, h('section', { className: 'chat-modal', role: 'dialog', 'aria-modal': 'false', 'aria-label': 'Customer support conversation' }, [
+      h('div', { className: 'chat-modal-heading' }, h('div', { className: 'chat-modal-actions' }, [
+        h('button', { type: 'button', className: 'chat-window-button', onClick: () => setChatMinimized(true), 'aria-label': 'Minimize messages' }, '−'),
+        h('button', { type: 'button', className: 'chat-window-button close', onClick: () => setChatOpen(false), 'aria-label': 'Close messages' }, '×'),
+      ])),
+      h('div', { className: 'chat-message-list' }, chatMessages.length ? [chatMessages.map(item => h('div', { className: 'chat-thread', key: item.id }, [
+        h('article', { className: 'chat-message-card customer-message' }, [h('span', { className: 'chat-speaker' }, 'You'), h('p', null, item.message), item.attachment_original && h('small', null, `Attachment: ${item.attachment_original}`), h('div', { className: 'chat-message-meta' }, [h('time', null, new Date(item.created_at).toLocaleString()), h('small', null, statusLabel(item.status))])]),
+        item.admin_replies?.length ? item.admin_replies.map(reply => h('article', { className: 'chat-message-card admin-reply', key: reply.id }, [h('span', { className: 'chat-speaker' }, 'Admin'), h('p', null, reply.reply), h('time', null, reply.created_at ? new Date(reply.created_at).toLocaleString() : '')])) : item.admin_reply && h('article', { className: 'chat-message-card admin-reply' }, [h('span', { className: 'chat-speaker' }, 'Admin'), h('p', null, item.admin_reply), h('time', null, item.admin_reply_at ? new Date(item.admin_reply_at).toLocaleString() : '')]),
+      ])), h('div', { ref: chatMessagesEndRef, key: 'chat-end' })] : h('p', { className: 'chat-empty' }, 'Messages and admin replies will appear here.')),
+      h('form', { className: 'chat-compose', onSubmit: sendChatMessage }, [
+        chatFile && h('div', { className: 'chat-file-chip' }, [h('span', null, chatFile.name), h('button', { type: 'button', onClick: () => setChatFile(null), 'aria-label': 'Remove attachment' }, '×')]),
+        h('textarea', { value: chatText, onChange: event => setChatText(event.target.value), onKeyDown: event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }, maxLength: 2000, placeholder: 'Write your message...', 'aria-label': 'Write your message' }),
+        h('div', { className: 'chat-compose-actions' }, [
+          h('label', { className: 'chat-attach-button', title: 'Attach image or PDF', 'aria-label': 'Attach image or PDF' }, [h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48' })), h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,.gif,.pdf,image/png,image/jpeg,image/webp,image/gif,application/pdf', onChange: event => { setChatFile(event.target.files[0] || null); setChatError(''); } })]),
+          h('span', { className: 'chat-file-types' }, 'Images or PDF · 8 MB max'),
+          h('button', { className: 'chat-send-button', disabled: chatSending, 'aria-label': 'Send message' }, h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M4 4.5 21 12 4 19.5l2-6.2 8-1.3-8-1.3z' }))),
+        ]),
+        chatError && h('p', { className: 'form-error' }, chatError),
+      ]),
+    ])),
+    h('button', { type: 'button', className: 'user-chat-fab', onClick: () => { setChatOpen(true); setChatMinimized(false); loadMessages(); }, 'aria-label': 'Open messages' }, [h('span', null, '✉'), h('i', null)]),
+    h('nav', { className: 'user-bottom-nav', 'aria-label': 'Customer navigation' }, tabs.map(tab => h('button', { key: tab.id, className: activeTab === tab.id ? 'active' : '', onClick: () => setActiveTab(tab.id), 'aria-current': activeTab === tab.id ? 'page' : undefined }, [h('span', { className: 'user-bottom-icon' }, tab.icon), h('span', null, tab.label)]))),
+  ]));
+}
+
+function AgentPortal({ email, onHome }) {
+  email = (() => { try { return JSON.parse(localStorage.getItem('exchange_session') || 'null')?.name || email; } catch { return email; } })();
+  const { data, error, loading, reload } = useApi('/api/rate');
+  const agentTabStorageKey = `exchange_agent_tab_${email}`;
+  const [activeTab, setActiveTab] = useState(() => { const saved = localStorage.getItem(agentTabStorageKey); return ['home', 'calculator', 'history', 'account'].includes(saved) ? saved : 'home'; });
+  const [history, setHistory] = useState([]);
+  const [received, setReceived] = useState('');
+  const [sentCopied, setSentCopied] = useState(false);
+  const [pendingTransactions, setPendingTransactions] = useState([]);
+  const [pendingAmounts, setPendingAmounts] = useState({});
+  const [pendingReferences, setPendingReferences] = useState({});
+  const [pendingAction, setPendingAction] = useState(null);
+  const [agentTransactionMessage, setAgentTransactionMessage] = useState('');
+  const [agentWallets, setAgentWallets] = useState([]);
+  const loadHistory = () => fetch('http://localhost:3001/api/receipts?role=agent').then(r => r.json()).then(d => setHistory(d.receipts || [])).catch(() => {});
+  const loadPendingTransactions = () => fetch('http://localhost:3001/api/agent/pending-transactions', { cache: 'no-store' }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; }).then(result => { setPendingTransactions(result.transactions || []); setPendingAmounts(current => Object.fromEntries((result.transactions || []).map(item => [item.id, current[item.id] ?? Number(item.agent_transfer_amount || item.wallet_amount || 0).toFixed(2)]))); }).catch(() => setPendingTransactions([]));
+  const loadAgentWallets = () => fetch('http://localhost:3001/api/agent/crypto-wallets', { cache: 'no-store' }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; }).then(result => setAgentWallets(result.wallets || [])).catch(() => setAgentWallets([]));
+  const startAgentTransaction = id => { setPendingAction(`process-${id}`); fetch(`http://localhost:3001/api/agent/pending-transactions/${id}/process`, { method: 'POST' }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; }).then(loadPendingTransactions).catch(() => {}).finally(() => setPendingAction(null)); };
+  const markAgentSent = id => { const amount = Number(pendingAmounts[id]); if (!Number.isFinite(amount) || amount <= 0) return; setAgentTransactionMessage(''); setPendingAction(`sent-${id}`); fetch(`http://localhost:3001/api/agent/pending-transactions/${id}/sent`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, reference: pendingReferences[id] || '' }) }).then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; }).then(() => { loadPendingTransactions(); loadHistory(); }).catch(error => setAgentTransactionMessage(error.message || 'The transaction could not be updated.')).finally(() => setPendingAction(null)); };
+  useEffect(() => { loadHistory(); loadPendingTransactions(); loadAgentWallets(); }, []);
+  useEffect(() => { localStorage.setItem(agentTabStorageKey, activeTab); }, [agentTabStorageKey, activeTab]);
+  const price = Number(data?.birr || 0);
+  const deduction = Number(data?.deduction || 0);
+  const margin = price ? (deduction / price) * 100 : 0;
+  const amountToSend = Number(received || 0) * (1 - margin / 200);
+  const walletForTransfer = agentWallets[0];
+  const pendingAgentPanel = h('div', { className: 'agent-pending-list' }, [h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'ASSIGNED TRANSACTIONS'), h('h2', null, 'Pending transfers'), h('p', { className: 'admin-muted' }, 'Process the customer payment, then send USDC to the wallet address provided by the system.')]), agentTransactionMessage && h('p', { className: 'form-error' }, agentTransactionMessage), pendingTransactions.length ? pendingTransactions.map(transaction => h('article', { className: 'agent-pending-card', key: transaction.id }, [h('div', { className: 'agent-pending-card-head' }, [h('div', null, [h('strong', null, transaction.reference), h('small', null, transaction.customer_name || transaction.user_email)]), h('span', { className: `agent-transfer-status ${transaction.agent_transfer_status || 'pending'}` }, transaction.agent_transfer_status === 'processing' ? 'Processing' : 'Awaiting transfer')]), h('div', { className: 'agent-pending-amounts' }, [h('div', null, [h('small', null, 'CUSTOMER SENT TO YOUR ACCOUNT'), h('strong', null, `${money(transaction.amount)} USD`)]), h('div', null, [h('small', null, 'SEND TO WALLET'), h('strong', null, `${money(transaction.wallet_amount)} USDC`)])]), h('div', { className: 'agent-wallet-send-row' }, [h('label', null, ['Wallet amount', h('input', { type: 'number', min: '0', step: '0.01', value: pendingAmounts[transaction.id] ?? '', onChange: event => setPendingAmounts(current => ({ ...current, [transaction.id]: event.target.value })) })]), h('button', { type: 'button', className: 'copy-calculation', onClick: () => navigator.clipboard.writeText(String(pendingAmounts[transaction.id] || Number(transaction.wallet_amount).toFixed(2))) }, 'Copy amount')]), transaction.agent_transfer_status === 'processing' ? h('div', { className: 'agent-sent-controls' }, [h('input', { type: 'text', maxLength: 180, placeholder: 'USDC transaction reference (optional)', value: pendingReferences[transaction.id] || '', onChange: event => setPendingReferences(current => ({ ...current, [transaction.id]: event.target.value })) }), h('button', { type: 'button', className: 'primary-button', disabled: pendingAction === `sent-${transaction.id}`, onClick: () => markAgentSent(transaction.id) }, pendingAction === `sent-${transaction.id}` ? 'Updating...' : 'Mark as sent')]) : h('button', { type: 'button', className: 'primary-button', disabled: pendingAction === `process-${transaction.id}`, onClick: () => startAgentTransaction(transaction.id) }, pendingAction === `process-${transaction.id}` ? 'Starting...' : 'Process transaction')])) : h('div', { className: 'agent-pending-empty' }, [h('strong', null, 'No pending transfers'), h('small', null, 'When a customer confirms payment to your assigned account, it will appear here.')])]);
+  const copyAmount = () => navigator.clipboard.writeText(amountToSend.toFixed(2)).then(() => { setSentCopied(true); setTimeout(() => setSentCopied(false), 1800); });
+  const rateCard = h('div', { className: 'agent-rate' }, [h('p', { className: 'kicker' }, 'CURRENT MARKET PRICE'), h('strong', null, loading ? '—' : price ? money(price) : '—'), h('span', null, 'ETB per 1 USD / USDT'), h('div', { className: 'agent-stats' }, [h('div', null, [h('small', null, 'PROFIT MARGIN'), h('b', null, loading ? '—' : `${margin.toFixed(2)}%`)]), h('div', null, [h('small', null, 'CUSTOMER DEDUCTION'), h('b', null, loading ? '—' : `${money(deduction)} ETB`)])]), h('small', null, error ? 'Database unavailable' : `Updated ${clock(data?.created_at)}`)]);
+  const walletAddressPanel = h('div', { className: 'agent-wallet-address-panel' }, [h('small', null, `${walletForTransfer?.asset || 'CRYPTO'} WALLET ADDRESS`), walletForTransfer ? h('div', null, [h('strong', null, walletForTransfer.label || `${walletForTransfer.asset} wallet`), h('span', null, `${walletForTransfer.network}`), h('code', null, walletForTransfer.address), h('button', { type: 'button', onClick: () => navigator.clipboard.writeText(walletForTransfer.address) }, 'Copy address')]) : h('p', null, 'No crypto wallet address is configured yet. Ask an administrator to add one.')]);
+  const calculator = [walletAddressPanel, pendingAgentPanel, h('div', { className: 'agent-calculator' }, [h('p', { className: 'kicker' }, 'SEND MONEY CALCULATOR'), h('label', null, ['TOTAL USD RECEIVED', h('input', { type: 'number', min: '0', step: '0.01', inputMode: 'decimal', value: received, onChange: event => { setReceived(event.target.value); setSentCopied(false); }, placeholder: 'Enter USD amount' })]), h('div', { className: 'calculator-result' }, [h('span', null, 'AMOUNT TO SEND AFTER PROFIT'), h('strong', null, received ? `${amountToSend.toFixed(2)} USD` : '—'), h('button', { type: 'button', className: 'copy-calculation', disabled: !received, onClick: copyAmount }, sentCopied ? 'Copied' : 'Copy amount')]), h('small', null, 'The agent keeps half of the current profit margin.')])];
+  const tabs = [['home', '⌂', 'Home'], ['calculator', '⇄', 'Transaction'], ['history', '↺', 'History'], ['account', '◎', 'Account']];
+  return h(Shell, { onHome, user: true }, h('section', { className: 'portal-page agent-portal-page' }, [h('div', { className: 'portal-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'AGENT PORTAL'), h('h2', null, email)]), h('button', { className: 'back-button', onClick: onHome }, 'Log out')]), activeTab === 'home' && h('section', { className: 'agent-tab-panel' }, [rateCard, h('button', { className: 'refresh-button', onClick: () => { reload(); loadHistory(); } }, 'Refresh market rate  ↻')]), activeTab === 'calculator' && h('section', { className: 'agent-tab-panel' }, [h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'TOOLS'), h('h2', null, 'Calculator'), h('p', { className: 'admin-muted' }, 'Calculate the amount to send after your profit share.')]), calculator]), activeTab === 'history' && h('section', { className: 'agent-tab-panel' }, [h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'ACTIVITY'), h('h2', null, 'Transaction history'), h('p', { className: 'admin-muted' }, 'Review your submitted receipts.')]), h(History, { items: history, agent: true })]), activeTab === 'account' && h('section', { className: 'agent-tab-panel agent-account-panel' }, [h('div', { className: 'user-section-heading' }, [h('p', { className: 'kicker' }, 'PROFILE'), h('h2', null, 'Account'), h('p', { className: 'admin-muted' }, 'Your agent account and session details.')]), h('div', { className: 'agent-account-card' }, [h('span', { className: 'user-account-avatar' }, (email || 'A').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, email), h('small', null, 'Verified agent account')])]), h('button', { className: 'user-signout-card', type: 'button', onClick: onHome }, [h('span', { className: 'user-signout-icon' }, '↗'), h('span', null, [h('strong', null, 'Sign out'), h('small', null, 'End this session on this device')]), h('b', null, '→')])]), h('nav', { className: 'agent-bottom-nav', 'aria-label': 'Agent navigation' }, tabs.map(([id, icon, label]) => h('button', { key: id, className: activeTab === id ? 'active' : '', onClick: () => setActiveTab(id), 'aria-current': activeTab === id ? 'page' : undefined }, [h('span', { className: 'agent-bottom-icon' }, icon), h('span', null, label)])))]));
+}
+
+function AdminPortal({ email, onHome }) {
+  const { data, error, loading, reload } = useApi('/api/admin/rate');
+  const [section, setSectionState] = useState(() => { const saved = localStorage.getItem('exchange_admin_section'); return ['dashboard', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'].includes(saved) ? saved : 'dashboard'; });
+  const [deduction, setDeduction] = useState('9');
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(null);
+  const [copiedAccount, setCopiedAccount] = useState(null);
+  const [transactionLinks, setTransactionLinks] = useState({});
+  const [additionalReceiptLinks, setAdditionalReceiptLinks] = useState({});
+  const [additionalReceiptOpen, setAdditionalReceiptOpen] = useState({});
+  const [additionalReceiptSaving, setAdditionalReceiptSaving] = useState(null);
+  const [additionalReceiptRemoving, setAdditionalReceiptRemoving] = useState(null);
+  const [primaryReceiptRemoving, setPrimaryReceiptRemoving] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [agents, setAgents] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [supportMessages, setSupportMessages] = useState([]);
+  const [supportAttachmentPreviews, setSupportAttachmentPreviews] = useState({});
+  const [supportReplyDrafts, setSupportReplyDrafts] = useState({});
+  const [selectedSupportEmail, setSelectedSupportEmail] = useState(null);
+  const [pendingOrders, setPendingOrders] = useState([]);
+  const [query, setQuery] = useState('');
+  const [transactionFilter, setTransactionFilter] = useState('all');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [bannerTopic, setBannerTopic] = useState('');
+  const [bannerItems, setBannerItems] = useState([]);
+  const [bannerSaving, setBannerSaving] = useState(false);
+  const [bannerMessage, setBannerMessage] = useState('');
+  const [bannerLoading, setBannerLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dashboardPeriod, setDashboardPeriod] = useState('week');
+  const [dashboardData, setDashboardData] = useState(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardHover, setDashboardHover] = useState(null);
+  const [cryptoWallets, setCryptoWallets] = useState([]);
+  const [walletForm, setWalletForm] = useState({ asset: 'USDC', network: 'Ethereum (ERC-20)', address: '', label: '' });
+  const [walletSaving, setWalletSaving] = useState(false);
+  const [walletMessage, setWalletMessage] = useState('');
+  const [walletRemoving, setWalletRemoving] = useState(null);
+  const [walletMoving, setWalletMoving] = useState(null);
+  const [agentModal, setAgentModal] = useState(false);
+  const [editingAgent, setEditingAgent] = useState(null);
+  const [agentForm, setAgentForm] = useState({ fullName: '', email: '', password: '', paymentDetails: [{ method: 'zelle', details: '' }] });
+  const [agentError, setAgentError] = useState('');
+  const [agentSaving, setAgentSaving] = useState(false);
+  const [accountRemoving, setAccountRemoving] = useState(null);
+  const raw = Number(data?.birr || 0);
+  const customerRate = raw - Number(deduction || 0);
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: '▥' },
+    { id: 'crypto-wallet', label: 'Crypto wallet', icon: '₿' },
+    { id: 'overview', label: 'Overview', icon: '⌂' },
+    { id: 'rate', label: 'Rate & pricing', icon: '↗' },
+    { id: 'users', label: 'Users', icon: '◎' },
+    { id: 'agents', label: 'Agents', icon: '♙' },
+    { id: 'transactions', label: 'Transactions', icon: '⇄' },
+    { id: 'pending', label: 'Pending transactions', icon: '\u25f7' },
+    { id: 'messages', label: 'Messages', icon: '\u2709' },
+    { id: 'promotions', label: 'Promotions', icon: '\u2726' },
+    { id: 'settings', label: 'Settings', icon: '⚙' },
+  ];
+  const priorityOrder = ['dashboard', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'];
+  navItems.sort((a, b) => priorityOrder.indexOf(a.id) - priorityOrder.indexOf(b.id));
+  const sectionTitle = navItems.find(item => item.id === section)?.label || 'Overview';
+  const setSection = nextSection => { setSectionState(nextSection); localStorage.setItem('exchange_admin_section', nextSection); };
+  const supportConversations = useMemo(() => {
+    const conversations = new Map();
+    supportMessages.forEach(item => {
+      let conversation = conversations.get(item.user_email);
+      if (!conversation) {
+        conversation = { email: item.user_email, name: item.user_name || item.user_email, messages: [], unread: 0 };
+        conversations.set(item.user_email, conversation);
+      }
+      conversation.messages.push(item);
+      if (item.status === 'unread') conversation.unread += 1;
+    });
+    return [...conversations.values()].map(conversation => {
+      conversation.messages.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+      conversation.latest = conversation.messages[conversation.messages.length - 1];
+      return conversation;
+    }).sort((a, b) => new Date(b.latest.created_at) - new Date(a.latest.created_at));
+  }, [supportMessages]);
+  const selectedSupportConversation = supportConversations.find(conversation => conversation.email === selectedSupportEmail);
+  const renderSupportThreadMessage = item => {
+    const attachment = supportAttachmentPreviews[String(item.id)];
+    const attachmentView = !item.attachment_original ? null : attachment?.error
+      ? h('p', { className: 'admin-attachment-error' }, attachment.error)
+      : !attachment?.url
+        ? h('small', { className: 'admin-message-attachment' }, `Loading ${item.attachment_original}…`)
+        : attachment.mime?.startsWith('image/')
+          ? h('a', { className: 'admin-thread-image-link', href: attachment.url, target: '_blank', rel: 'noopener noreferrer', title: 'Open full-size image' }, h('img', { className: 'admin-thread-image', src: attachment.url, alt: item.attachment_original, loading: 'lazy' }))
+          : h('div', { className: 'admin-thread-pdf-actions' }, h('a', { href: attachment.url, target: '_blank', rel: 'noopener noreferrer' }, `Open ${item.attachment_original}`));
+    return h('article', { className: 'admin-thread-item', key: item.id }, [
+      h('div', { className: 'admin-thread-customer-message' }, [h('div', { className: 'admin-thread-meta' }, [h('strong', null, selectedSupportConversation.name), h('time', null, new Date(item.created_at).toLocaleString())]), item.message && h('p', null, item.message), attachmentView, h('small', { className: 'admin-thread-status' }, statusLabel(item.status))]),
+      item.admin_replies?.length ? item.admin_replies.map(reply => h('div', { className: 'admin-thread-reply', key: reply.id }, [h('div', { className: 'admin-thread-meta' }, [h('strong', null, 'Admin'), h('time', null, reply.created_at ? new Date(reply.created_at).toLocaleString() : '')]), h('p', null, reply.reply)])) : item.admin_reply && h('div', { className: 'admin-thread-reply' }, [h('div', { className: 'admin-thread-meta' }, [h('strong', null, 'Admin'), h('time', null, item.admin_reply_at ? new Date(item.admin_reply_at).toLocaleString() : '')]), h('p', null, item.admin_reply)]),
+    ]);
+  };
+  const selectedSupportAttachmentKey = selectedSupportConversation?.messages.filter(item => item.attachment_original).map(item => item.id).join(':') || '';
+  useEffect(() => {
+    setSupportAttachmentPreviews({});
+    if (!selectedSupportEmail || !selectedSupportAttachmentKey || !selectedSupportConversation) return undefined;
+    let cancelled = false;
+    const objectUrls = [];
+    const attachments = selectedSupportConversation.messages.filter(item => item.attachment_original);
+    Promise.all(attachments.map(async item => {
+      try {
+        const response = await fetch(`http://localhost:3001/api/admin/messages/${item.id}/attachment`, { cache: 'no-store' });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw Error(result.error || 'Attachment could not be loaded');
+        }
+        const url = URL.createObjectURL(await response.blob());
+        if (cancelled) { URL.revokeObjectURL(url); return null; }
+        objectUrls.push(url);
+        return [String(item.id), { url, mime: response.headers.get('Content-Type') || item.attachment_mime, name: item.attachment_original }];
+      } catch (error) {
+        return [String(item.id), { error: error.message || 'Attachment could not be loaded', mime: item.attachment_mime, name: item.attachment_original }];
+      }
+    })).then(entries => { if (!cancelled) setSupportAttachmentPreviews(Object.fromEntries(entries.filter(Boolean))); });
+    return () => { cancelled = true; objectUrls.forEach(url => URL.revokeObjectURL(url)); };
+  }, [selectedSupportEmail, selectedSupportAttachmentKey]);
+
+  const loadUsers = () => fetch('http://localhost:3001/api/admin/users', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setUsers(result.users || []))
+    .catch(() => setUsers([]));
+  const loadAgents = () => fetch('http://localhost:3001/api/admin/agents', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setAgents(result.agents || []))
+    .catch(() => setAgents([]));
+  const removeAccount = (type, email, name) => {
+    const accountType = type === 'agent' ? 'agent' : 'user';
+    if (!window.confirm(`Delete ${accountType} ${name || email}? This will permanently remove the account and related transaction records.`)) return;
+    setAccountRemoving(`${accountType}-${email}`);
+    setMessage('');
+    fetch(`http://localhost:3001/api/admin/${accountType}s/${encodeURIComponent(email)}`, { method: 'DELETE' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setMessage(`${accountType[0].toUpperCase()}${accountType.slice(1)} deleted.`); return Promise.all([loadUsers(), loadAgents(), loadTransactions(), loadPendingOrders()]); })
+      .catch(error => setMessage(error.message || `Could not delete ${accountType}.`))
+      .finally(() => setAccountRemoving(null));
+  };
+  const loadTransactions = () => fetch('http://localhost:3001/api/receipts', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setTransactions(result.receipts || []))
+    .catch(() => setTransactions([]));
+  const loadDashboard = () => {
+    setDashboardLoading(true);
+    return fetch(`http://localhost:3001/api/admin/dashboard?period=${dashboardPeriod}`, { cache: 'no-store' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => { setDashboardData(result); setDashboardHover(null); return result; })
+      .catch(() => setDashboardData(null))
+      .finally(() => setDashboardLoading(false));
+  };
+  const loadCryptoWallets = () => fetch('http://localhost:3001/api/admin/crypto-wallets', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setCryptoWallets(result.wallets || []))
+    .catch(error => setWalletMessage(error.message || 'Could not load crypto wallets.'));
+  const saveCryptoWallet = event => {
+    event.preventDefault();
+    setWalletSaving(true);
+    setWalletMessage('');
+    fetch('http://localhost:3001/api/admin/crypto-wallets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(walletForm) })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => { setCryptoWallets(current => [...current, result.wallet]); setWalletForm({ asset: 'USDC', network: 'Ethereum (ERC-20)', address: '', label: '' }); setWalletMessage('Crypto wallet saved.'); })
+      .catch(error => setWalletMessage(error.message || 'Could not save crypto wallet.'))
+      .finally(() => setWalletSaving(false));
+  };
+  const removeCryptoWallet = id => {
+    setWalletRemoving(id);
+    fetch(`http://localhost:3001/api/admin/crypto-wallets/${id}`, { method: 'DELETE' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setCryptoWallets(current => current.filter(wallet => wallet.id !== id)); setWalletMessage('Crypto wallet removed.'); })
+      .catch(error => setWalletMessage(error.message || 'Could not remove crypto wallet.'))
+      .finally(() => setWalletRemoving(null));
+  };
+  const moveCryptoWallet = (id, direction) => {
+    setWalletMoving(`${direction}-${id}`);
+    fetch(`http://localhost:3001/api/admin/crypto-wallets/${id}/move`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ direction }) })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => setCryptoWallets(result.wallets || []))
+      .catch(error => setWalletMessage(error.message || 'Could not change wallet order.'))
+      .finally(() => setWalletMoving(null));
+  };
+  const loadSupportMessages = () => fetch('http://localhost:3001/api/admin/messages', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setSupportMessages(result.messages || []))
+    .catch(() => setSupportMessages([]));
+  const updateMessageStatus = (id, status) => fetch(`http://localhost:3001/api/admin/messages/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(() => loadSupportMessages())
+    .catch(error => setMessage(error.message || 'Could not update message status.'));
+  const openSupportConversation = userEmail => {
+    setSelectedSupportEmail(userEmail);
+    fetch(`http://localhost:3001/api/admin/conversations/${encodeURIComponent(userEmail)}/read`, { method: 'PUT' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => loadSupportMessages())
+      .catch(error => setMessage(error.message || 'Could not open this conversation.'));
+  };
+  const sendSupportReply = id => {
+    const reply = String(supportReplyDrafts[id] || '').trim();
+    if (!reply) return;
+    fetch(`http://localhost:3001/api/admin/messages/${id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reply }) })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setSupportReplyDrafts(current => ({ ...current, [id]: '' })); loadSupportMessages(); })
+      .catch(error => setMessage(error.message || 'Could not send the reply.'));
+  };
+  const loadPendingOrders = () => fetch('http://localhost:3001/api/admin/pending-transactions', { cache: 'no-store' })
+    .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+    .then(result => setPendingOrders(result.transactions || []))
+    .catch(() => setPendingOrders([]));
+  const loadPromotions = () => {
+    setBannerLoading(true);
+    fetch('http://localhost:3001/api/admin/promotions', { cache: 'no-store' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => { setBannerTopic(result.topic || ''); setBannerItems((result.images || []).map(image => ({ url: image.url, name: image.name, preview: `${configuredApi}${image.url}` }))); })
+      .catch(error => setBannerMessage(error.message || 'Could not load banners.'))
+      .finally(() => setBannerLoading(false));
+  };
+  const selectBannerFiles = event => {
+    const files = Array.from(event.target.files || []).slice(0, 3);
+    setBannerItems(files.map(file => ({ file, name: file.name, preview: URL.createObjectURL(file) })));
+    setBannerMessage(files.length > 3 ? 'Only the first three images were selected.' : '');
+    event.target.value = '';
+  };
+  const readBannerFile = file => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error('A banner image could not be read.'));
+    reader.readAsDataURL(file);
+  });
+  const saveBanners = event => {
+    event.preventDefault();
+    setBannerSaving(true);
+    setBannerMessage('');
+    Promise.all(bannerItems.map(async item => item.file ? { name: item.name, data: await readBannerFile(item.file) } : { name: item.name, url: item.url }))
+      .then(images => fetch('http://localhost:3001/api/admin/promotions', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: bannerTopic, images }) }))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => { setBannerTopic(result.topic || ''); setBannerItems((result.images || []).map(image => ({ url: image.url, name: image.name, preview: `${configuredApi}${image.url}` }))); setBannerMessage('Banner saved and published to the user Home page.'); })
+      .catch(error => setBannerMessage(error.message || 'Could not save the banner.'))
+      .finally(() => setBannerSaving(false));
+  };
+  const updateReceiptStatus = (id, status, transactionLink = '') => {
+    setStatusSaving(id);
+    fetch(`http://localhost:3001/api/admin/receipts/${id}/status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, transactionLink }),
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      return result;
+    }).then(() => loadTransactions()).catch(error => setMessage(error.message || 'Could not update status.')).finally(() => setStatusSaving(null));
+  };
+  const updatePendingStatus = (id, status) => {
+    setStatusSaving(`pending-${id}`);
+    setMessage('');
+    fetch(`http://localhost:3001/api/admin/pending-transactions/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setMessage(status === 'complete' ? 'Transaction completed and moved to Transactions.' : 'Pending transaction status updated.'); return Promise.all([loadPendingOrders(), loadTransactions()]); })
+      .catch(error => setMessage(error.message || 'Could not update transaction status.'))
+      .finally(() => setStatusSaving(null));
+  };
+  const addReceiptPart = id => {
+    const transactionLink = String(additionalReceiptLinks[id] || '').trim();
+    if (!transactionLink) return setMessage('Enter the additional transaction link first.');
+    setAdditionalReceiptSaving(id);
+    fetch(`http://localhost:3001/api/admin/receipts/${id}/parts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transactionLink }) })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setAdditionalReceiptLinks(current => ({ ...current, [id]: '' })); setAdditionalReceiptOpen(current => ({ ...current, [id]: false })); setMessage('Additional split receipt added.'); loadTransactions(); })
+      .catch(error => setMessage(error.message || 'Could not add the additional receipt.'))
+      .finally(() => setAdditionalReceiptSaving(null));
+  };
+  const removeReceiptPart = (receiptId, partId) => {
+    setAdditionalReceiptRemoving(partId);
+    fetch(`http://localhost:3001/api/admin/receipts/${receiptId}/parts/${partId}`, { method: 'DELETE' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setMessage('Additional receipt removed.'); loadTransactions(); })
+      .catch(error => setMessage(error.message || 'Could not remove the additional receipt.'))
+      .finally(() => setAdditionalReceiptRemoving(null));
+  };
+  const removePrimaryReceipt = id => {
+    setPrimaryReceiptRemoving(id);
+    fetch(`http://localhost:3001/api/admin/receipts/${id}/primary-link`, { method: 'DELETE' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(() => { setMessage('Primary receipt removed.'); loadTransactions(); })
+      .catch(error => setMessage(error.message || 'Could not remove the primary receipt.'))
+      .finally(() => setPrimaryReceiptRemoving(null));
+  };
+
+  useEffect(() => {
+    if (data?.deduction !== undefined) setDeduction(String(data.deduction));
+  }, [data?.deduction]);
+  useEffect(() => { loadUsers(); loadAgents(); loadTransactions(); loadPendingOrders(); loadPromotions(); loadSupportMessages(); loadCryptoWallets(); }, []);
+  useEffect(() => { loadDashboard(); }, [dashboardPeriod]);
+  useEffect(() => { const timer = setInterval(() => { loadPendingOrders(); loadTransactions(); loadSupportMessages(); loadDashboard(); }, 8000); return () => clearInterval(timer); }, [dashboardPeriod]);
+
+  const refreshAll = () => {
+    setRefreshing(true);
+    Promise.all([reload(), loadUsers(), loadAgents(), loadTransactions(), loadPendingOrders(), loadPromotions(), loadSupportMessages(), loadDashboard(), loadCryptoWallets()]).finally(() => setRefreshing(false));
+  };
+  const save = event => {
+    event.preventDefault();
+    setSaving(true);
+    setMessage('');
+    fetch('http://localhost:3001/api/admin/deduction', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deduction: Number(deduction) }),
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      return result;
+    }).then(() => { setMessage('Rate adjustment saved.'); reload(); })
+      .catch(err => setMessage(err.message || 'Could not save the adjustment.'))
+      .finally(() => setSaving(false));
+  };
+
+  const openAgentForm = agent => {
+    setEditingAgent(agent || null);
+    setAgentForm(agent ? {
+      fullName: agent.full_name || '',
+      email: agent.email || '',
+      password: '',
+      paymentDetails: agent.payment_details?.length ? agent.payment_details.map(item => ({ method: item.method, details: item.details })) : [{ method: 'zelle', details: '' }],
+    } : { fullName: '', email: '', password: '', paymentDetails: [{ method: 'zelle', details: '' }] });
+    setAgentError('');
+    setAgentModal(true);
+  };
+  const closeAgentForm = () => { setAgentModal(false); setEditingAgent(null); setAgentError(''); };
+  const updatePaymentDetail = (index, field, value) => setAgentForm({ ...agentForm, paymentDetails: agentForm.paymentDetails.map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item) });
+  const addPaymentDetail = () => setAgentForm({ ...agentForm, paymentDetails: [...agentForm.paymentDetails, { method: 'zelle', details: '' }] });
+  const removePaymentDetail = index => setAgentForm({ ...agentForm, paymentDetails: agentForm.paymentDetails.filter((_item, itemIndex) => itemIndex !== index) });
+  const submitAgent = event => {
+    event.preventDefault();
+    setAgentSaving(true);
+    setAgentError('');
+    const url = editingAgent
+      ? `http://localhost:3001/api/admin/agents/${encodeURIComponent(editingAgent.email)}`
+      : 'http://localhost:3001/api/admin/agents';
+    fetch(url, {
+      method: editingAgent ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...agentForm, paymentDetails: agentForm.paymentDetails.filter(item => item.details.trim()).map(item => ({ ...item, details: item.details.trim() })) }),
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      return result;
+    }).then(() => {
+      closeAgentForm();
+      loadAgents();
+      loadUsers();
+    }).catch(err => setAgentError(err.message || 'Agent account could not be saved.'))
+      .finally(() => setAgentSaving(false));
+  };
+
+  const filteredUsers = users.filter(user => user.role === 'user' && !user.adminstatus && `${user.full_name || ''} ${user.email || ''} ${user.phone_number || ''}`.toLowerCase().includes(query.toLowerCase()));
+  const filteredAgents = agents.filter(agent => `${agent.full_name || ''} ${agent.email || ''} ${(agent.payment_details || []).map(item => `${item.method} ${item.details}`).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+  const filteredTransactions = transactions.filter(item => {
+    const matchesFilter = transactionFilter === 'all' || item.status === transactionFilter;
+    const matchesQuery = `${item.sender_name || ''} ${item.receiver_name || ''} ${item.user_email || ''} ${item.receiver_bank_name || ''}`.toLowerCase().includes(query.toLowerCase());
+    return matchesFilter && matchesQuery;
+  });
+  const customerCount = users.filter(user => user.role === 'user').length;
+  const pendingCount = pendingOrders.length;
+  const copyReceiverAccount = (account, id) => {
+    if (!account || account === '—') return;
+    navigator.clipboard.writeText(String(account)).then(() => {
+      setCopiedAccount(id);
+      setTimeout(() => setCopiedAccount(null), 1800);
+    });
+  };
+  const dateLabel = value => value ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+  const statusPill = status => h('span', { className: `admin-status ${status === 'complete' ? 'is-complete' : 'is-pending'}` }, statusLabel(status));
+  const receiptPartLabel = index => ['SECONDARY PAYMENT', 'THIRD PAYMENT', 'FOURTH PAYMENT', 'FIFTH PAYMENT'][index] || `${index + 2}TH PAYMENT`;
+  const receiptStatusControl = (status, id, savedLink = '', compact = false, splitParts = []) => h('div', { className: 'admin-receipt-status-control' }, [h('select', { className: `admin-status-select status-${status || 'unknown'}`, value: status || 'submitted', disabled: statusSaving === id, onChange: event => updateReceiptStatus(id, event.target.value, transactionLinks[id] ?? savedLink), 'aria-label': 'Change receipt status' }, [h('option', { value: 'submitted' }, 'Submitted'), h('option', { value: 'send_delayed' }, 'Send delayed'), h('option', { value: 'contact_us' }, 'Contact us'), h('option', { value: 'complete' }, 'Complete')]), !compact && status === 'complete' && savedLink && h('div', { className: 'admin-saved-receipt admin-primary-receipt' }, [h('span', { title: savedLink }, 'PRIMARY PAYMENT'), h('button', { type: 'button', className: 'admin-remove-saved-receipt', disabled: primaryReceiptRemoving === id, onClick: () => removePrimaryReceipt(id), 'aria-label': 'Remove primary payment' }, primaryReceiptRemoving === id ? '…' : '×')]), !compact && status === 'complete' && !savedLink && h('div', { className: 'admin-transaction-link-editor' }, [h('input', { type: 'url', placeholder: 'Transaction link', value: transactionLinks[id] ?? '', onChange: event => setTransactionLinks(current => ({ ...current, [id]: event.target.value })), 'aria-label': 'Transaction link' }), h('button', { type: 'button', disabled: statusSaving === id, onClick: () => updateReceiptStatus(id, 'complete', transactionLinks[id] ?? '') }, statusSaving === id ? 'Saving...' : 'Save link')]), !compact && status === 'complete' && h('div', { className: 'admin-additional-receipt' }, [splitParts.map((part, index) => h('div', { className: 'admin-saved-receipt', key: part.id }, [h('span', null, receiptPartLabel(index)), h('button', { type: 'button', className: 'admin-remove-saved-receipt', disabled: additionalReceiptRemoving === part.id, onClick: () => removeReceiptPart(id, part.id), 'aria-label': `Remove ${receiptPartLabel(index).toLowerCase()}` }, additionalReceiptRemoving === part.id ? '…' : '×')])), !additionalReceiptOpen[id] && h('button', { type: 'button', className: 'admin-add-receipt-toggle', onClick: () => setAdditionalReceiptOpen(current => ({ ...current, [id]: true })) }, '+'), additionalReceiptOpen[id] && h('div', { className: 'admin-transaction-link-editor' }, [h('input', { type: 'url', placeholder: 'Additional transaction link', value: additionalReceiptLinks[id] || '', onChange: event => setAdditionalReceiptLinks(current => ({ ...current, [id]: event.target.value })), 'aria-label': 'Additional transaction link', autoFocus: true }), h('button', { type: 'button', disabled: additionalReceiptSaving === id, onClick: () => addReceiptPart(id) }, additionalReceiptSaving === id ? 'Adding...' : 'Save link'), h('button', { type: 'button', className: 'admin-remove-receipt-input', onClick: () => { setAdditionalReceiptOpen(current => ({ ...current, [id]: false })); setAdditionalReceiptLinks(current => ({ ...current, [id]: '' })); }, 'aria-label': 'Cancel additional receipt' }, '×')])])]);
+  const transactionRows = (items, compact = false) => items.length ? items.map(item => h('tr', { key: item.id }, [
+    h('td', null, h('span', { className: 'admin-transaction-id' }, `EX-${String(item.id).padStart(5, '0')}`)),
+    h('td', null, h('div', { className: 'admin-person-cell' }, [h('strong', null, item.sender_name || 'Sender'), h('small', null, item.user_email || 'Customer')])),
+    !compact && h('td', null, h('div', { className: 'admin-receiver-cell' }, [h('strong', null, item.receiver_name || 'Receiver'), h('span', { className: 'admin-receiver-bank' }, item.receiver_bank_name || 'Bank'), h('div', { className: 'admin-account-row' }, [h('code', null, item.receiver_bank_account || '—'), h('button', { type: 'button', className: 'admin-copy-account', disabled: !item.receiver_bank_account, onClick: () => copyReceiverAccount(item.receiver_bank_account, item.id), title: 'Copy receiver bank account' }, copiedAccount === item.id ? 'Copied' : 'Copy')])])),
+    h('td', null, h('span', { className: 'admin-amount' }, `${money(item.amount)} USD`)),
+    h('td', null, h('span', { className: 'admin-method' }, item.payment_method === 'cashapp' ? 'Cash App' : 'Zelle')),
+    h('td', null, h('span', { className: 'admin-date' }, dateLabel(item.created_at))),
+    h('td', null, receiptStatusControl(item.status, item.id, item.transaction_link, compact, item.receipt_parts || [])),
+  ])) : h('tr', { key: 'empty' }, [h('td', { colSpan: compact ? 6 : 7, className: 'admin-empty-cell' }, 'No transactions to show yet.')]);
+  const pendingOrderRows = pendingOrders.length ? pendingOrders.map(item => h('tr', { key: item.id }, [
+    h('td', null, h('span', { className: 'admin-transaction-id' }, item.reference)),
+    h('td', null, h('div', { className: 'admin-person-cell' }, [h('strong', null, item.user_email), h('small', null, item.agent_name || 'Assigned agent')])),
+    h('td', null, h('div', { className: 'admin-person-cell' }, [h('strong', null, item.sender_name), h('small', null, item.payment_method === 'cashapp' ? 'Cash App' : 'Zelle')])),
+    h('td', null, h('div', { className: 'admin-receiver-cell' }, [h('strong', null, item.receiver_name), h('span', { className: 'admin-receiver-bank' }, item.receiver_bank_name || 'Bank'), h('div', { className: 'admin-account-row' }, [h('code', null, item.receiver_bank_account || '—'), h('button', { type: 'button', className: 'admin-copy-account', disabled: !item.receiver_bank_account, onClick: () => copyReceiverAccount(item.receiver_bank_account, item.id), title: 'Copy receiver bank account' }, copiedAccount === item.id ? 'Copied' : 'Copy')])])),
+    h('td', null, h('span', { className: 'admin-amount' }, `${money(item.amount)} USD`)),
+    h('td', null, h('div', { className: 'admin-person-cell' }, [h('strong', null, item.payment_recipient), h('small', null, 'Selected deposit account')])),
+    h('td', null, h('select', { className: `admin-status-select status-${item.status || 'unknown'}`, value: item.status || 'awaiting_payment', disabled: statusSaving === `pending-${item.id}`, onChange: event => updatePendingStatus(item.id, event.target.value), 'aria-label': 'Change pending transaction status' }, [h('option', { value: 'awaiting_payment' }, 'Awaiting payment'), h('option', { value: 'payment_confirmed' }, 'Payment confirmed'), h('option', { value: 'receipt_submitted' }, 'Receipt submitted'), h('option', { value: 'expired' }, 'Expired'), h('option', { value: 'complete' }, 'Complete')])),
+    h('td', null, h('span', { className: 'admin-date' }, item.status === 'awaiting_payment' ? dateLabel(item.expires_at) : item.status === 'expired' ? 'Expired' : dateLabel(item.created_at))),
+  ])) : [h('tr', { key: 'empty' }, h('td', { colSpan: 8, className: 'admin-empty-cell' }, 'No pending transfer requests yet.'))];
+  const userRows = filteredUsers.length ? filteredUsers.map(user => h('tr', { key: user.email }, [
+    h('td', null, h('div', { className: 'admin-account-cell' }, [h('div', { className: 'admin-person-cell admin-user-cell' }, [h('span', { className: 'admin-avatar' }, (user.full_name || user.email || '?').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, user.full_name || 'Unnamed user'), h('small', null, user.email)])]), h('button', { type: 'button', className: 'admin-delete-account', disabled: accountRemoving === `user-${user.email}`, onClick: () => removeAccount('user', user.email, user.full_name || user.email), 'aria-label': `Delete user ${user.full_name || user.email}` }, accountRemoving === `user-${user.email}` ? '…' : '×')])),
+    h('td', null, user.phone_number || '—'),
+    h('td', null, h('span', { className: `admin-role ${user.adminstatus ? 'role-admin' : ''}` }, user.adminstatus ? 'Admin' : user.role)),
+    h('td', null, h('span', { className: 'admin-date' }, dateLabel(user.created_at))),
+  ])) : h('tr', { key: 'empty' }, [h('td', { colSpan: 4, className: 'admin-empty-cell' }, 'No users match your search.')]);
+  const agentRows = filteredAgents.length ? filteredAgents.map(agent => h('tr', { key: agent.email }, [
+    h('td', null, h('div', { className: 'admin-person-cell admin-user-cell' }, [h('span', { className: 'admin-avatar' }, (agent.full_name || agent.email || '?').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, agent.full_name || 'Unnamed agent'), h('small', null, agent.email)])])),
+    h('td', null, agent.payment_details?.length ? h('div', { className: 'admin-agent-payment-list' }, agent.payment_details.map(item => h('span', { className: `admin-agent-payment ${item.method}`, key: item.id || `${item.method}-${item.details}` }, [h('b', null, item.method === 'cashapp' ? 'Cash App' : 'Zelle'), h('span', null, item.details)]))) : h('span', { className: 'admin-payment-missing' }, 'No payment details added')),
+    h('td', null, h('span', { className: 'admin-date' }, dateLabel(agent.created_at))),
+    h('td', null, h('div', { className: 'admin-account-actions' }, [h('button', { className: 'admin-edit-agent', onClick: () => openAgentForm(agent) }, 'Edit details'), h('button', { type: 'button', className: 'admin-delete-account', disabled: accountRemoving === `agent-${agent.email}`, onClick: () => removeAccount('agent', agent.email, agent.full_name || agent.email), 'aria-label': `Delete agent ${agent.full_name || agent.email}` }, accountRemoving === `agent-${agent.email}` ? '…' : '×')])),
+  ])) : h('tr', { key: 'empty' }, [h('td', { colSpan: 4, className: 'admin-empty-cell' }, query ? 'No agents match your search.' : 'No agents yet. Add your first agent account.')]);
+  const table = (headers, rows, className = '') => h('div', { className: `admin-table-wrap ${className}` }, h('table', null, [
+    h('thead', null, h('tr', null, headers.map(label => h('th', { key: label }, label)))),
+    h('tbody', null, rows),
+  ]));
+  const rateEditor = () => h('form', { className: 'admin-rate-editor', onSubmit: save }, [
+    h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER PRICING'), h('h2', null, 'Rate adjustment')]), h('span', { className: 'admin-live-tag' }, 'ETB')]),
+    h('p', { className: 'admin-muted' }, 'Set the amount deducted from the live market rate for customer conversions.'),
+    h('label', { className: 'admin-input-label' }, ['Deduction per USD', h('div', { className: 'admin-number-input' }, [h('span', null, '−'), h('input', { type: 'number', min: '0', step: '0.01', value: deduction, onChange: event => setDeduction(event.target.value) }), h('span', null, 'ETB')])]),
+    h('div', { className: 'admin-preview-row' }, [h('span', null, 'Customer rate'), h('strong', null, `${money(customerRate)} ETB`)]),
+    message && h('p', { className: message.includes('saved') ? 'admin-success' : 'admin-error' }, message),
+    h('button', { className: 'admin-primary-button', disabled: saving || loading }, saving ? 'Saving…' : 'Save rate adjustment'),
+  ]);
+
+  const cryptoWalletView = h('div', { className: 'admin-view admin-wallet-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'TREASURY MANAGEMENT'), h('h1', null, 'Crypto wallet'), h('p', { className: 'admin-muted' }, 'Save multiple crypto receiving addresses by asset and network.')]), h('span', { className: 'admin-live-tag' }, `${cryptoWallets.length} SAVED`)]),
+    h('div', { className: 'admin-wallet-grid' }, [
+      h('form', { className: 'admin-panel admin-wallet-primary admin-wallet-form', onSubmit: saveCryptoWallet }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ADD WALLET'), h('h2', null, 'New crypto address')])]), h('div', { className: 'admin-wallet-form-grid' }, [h('label', null, ['Crypto type', h('select', { value: walletForm.asset, onChange: event => setWalletForm({ ...walletForm, asset: event.target.value }) }, ['USDT', 'USDC'].map(asset => h('option', { key: asset, value: asset }, asset)))]), h('label', null, ['Network type', h('select', { value: walletForm.network, onChange: event => setWalletForm({ ...walletForm, network: event.target.value }) }, ['Ethereum (ERC-20)', 'Binance (BEP-20)'].map(network => h('option', { key: network, value: network }, network)))]), h('label', { className: 'admin-wallet-label-wide' }, ['Wallet label (optional)', h('input', { value: walletForm.label, maxLength: 80, onChange: event => setWalletForm({ ...walletForm, label: event.target.value }), placeholder: 'e.g. Main treasury' })]), h('label', { className: 'admin-wallet-label-wide' }, ['Crypto address', h('input', { value: walletForm.address, required: true, maxLength: 180, onChange: event => setWalletForm({ ...walletForm, address: event.target.value }), placeholder: 'Paste wallet address' })])]), walletMessage && h('p', { className: walletMessage.includes('saved') || walletMessage.includes('removed') ? 'admin-success' : 'admin-error' }, walletMessage), h('button', { className: 'admin-primary-button admin-wallet-copy', disabled: walletSaving }, walletSaving ? 'Saving wallet...' : 'Save wallet address')]),
+      h('section', { className: 'admin-panel admin-wallet-info' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'SAVED ADDRESSES'), h('h2', null, 'Wallet directory')]), h('span', { className: 'admin-count-tag' }, `${cryptoWallets.length} wallets`)]), cryptoWallets.length ? h('div', { className: 'admin-wallet-list' }, cryptoWallets.map((wallet, index) => h('article', { className: 'admin-wallet-entry', key: wallet.id }, [h('div', { className: 'admin-wallet-entry-top' }, [h('div', null, [h('strong', null, wallet.label || `${wallet.asset} wallet`), h('small', null, `${wallet.asset} · ${wallet.network}`)]), h('div', { className: 'admin-wallet-order-actions' }, [h('button', { type: 'button', className: 'admin-wallet-move', disabled: index === 0 || Boolean(walletMoving), onClick: () => moveCryptoWallet(wallet.id, 'up'), 'aria-label': 'Move wallet up' }, '↑'), h('button', { type: 'button', className: 'admin-wallet-move', disabled: index === cryptoWallets.length - 1 || Boolean(walletMoving), onClick: () => moveCryptoWallet(wallet.id, 'down'), 'aria-label': 'Move wallet down' }, '↓'), h('button', { type: 'button', className: 'admin-wallet-remove', disabled: walletRemoving === wallet.id || Boolean(walletMoving), onClick: () => removeCryptoWallet(wallet.id), 'aria-label': `Remove ${wallet.asset} wallet` }, walletRemoving === wallet.id ? '...' : '×')])]), h('code', null, wallet.address), h('button', { type: 'button', className: 'admin-wallet-copy-entry', onClick: () => navigator.clipboard.writeText(wallet.address) }, 'Copy address')]))) : h('p', { className: 'admin-muted' }, 'No crypto wallets saved yet.')])
+    ])
+  ]);
+  const dashboardStats = dashboardData?.stats || {};
+  const companyProfit = Math.max(0, Number(dashboardStats.total_profit || 0) - Number(dashboardStats.agent_payout || 0));
+  const dashboardSeries = dashboardData?.series || [];
+  const dashboardMax = Math.max(1, ...dashboardSeries.map(item => Number(item.volume || 0)));
+  const dashboardLabel = item => {
+    const date = new Date(item.bucket);
+    return dashboardPeriod === 'year'
+      ? date.toLocaleDateString([], { month: 'short' })
+      : dashboardPeriod === 'day'
+        ? date.toLocaleTimeString([], { hour: 'numeric' })
+        : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
+  const dashboardPoints = dashboardSeries.map((item, index) => ({
+    ...item,
+    x: dashboardSeries.length === 1 ? 50 : 4 + (index * 92 / (dashboardSeries.length - 1)),
+    y: 92 - (Number(item.volume || 0) / dashboardMax * 78),
+  }));
+  const dashboardGraph = h('div', { className: 'admin-dashboard-chart-wrap' }, [
+    h('div', { className: 'admin-dashboard-chart-tooltip' }, dashboardHover ? [h('strong', null, dashboardLabel(dashboardHover)), h('span', null, `${money(dashboardHover.volume)} USD / USDT`), h('small', null, `${dashboardHover.transactions} transactions · ${money(dashboardHover.agent_payout)} agent payout`)] : [h('strong', null, 'Hover over the graph'), h('small', null, 'Volume and payout details appear here')]),
+    h('svg', { className: 'admin-dashboard-chart', viewBox: '0 0 100 100', role: 'img', 'aria-label': 'Transaction volume over time' }, [
+      [20, 45, 70, 95].map(y => h('line', { key: y, x1: 4, y1: y, x2: 96, y2: y, className: 'admin-chart-grid-line' })),
+      dashboardPoints.length > 1 && h('polyline', { points: dashboardPoints.map(point => `${point.x},${point.y}`).join(' '), className: 'admin-chart-area-line' }),
+      dashboardPoints.map((point, index) => h('g', { key: point.bucket, onMouseEnter: () => setDashboardHover(point), onFocus: () => setDashboardHover(point), tabIndex: 0, className: 'admin-chart-point' }, [h('circle', { cx: point.x, cy: point.y, r: dashboardHover?.bucket === point.bucket ? 2.2 : 1.3 }), index % Math.max(1, Math.ceil(dashboardPoints.length / 7)) === 0 && h('text', { x: point.x, y: 99, textAnchor: 'middle' }, dashboardLabel(point))]))
+    ])
+  ]);
+  const dashboardView = h('div', { className: 'admin-view admin-dashboard-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'FINANCIAL CONTROL CENTER'), h('h1', null, 'Dashboard'), h('p', { className: 'admin-muted' }, 'Track transaction volume, completed payments, and agent payouts across your exchange.')]), h('button', { className: 'admin-secondary-button', onClick: loadDashboard, disabled: dashboardLoading }, dashboardLoading ? 'Updating…' : 'Refresh dashboard')]),
+    h('div', { className: 'admin-dashboard-periods' }, [['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['year', '12 months']].map(([id, label]) => h('button', { key: id, className: dashboardPeriod === id ? 'selected' : '', onClick: () => setDashboardPeriod(id) }, label))),
+    h('div', { className: 'admin-dashboard-stat-grid' }, [
+      ['TOTAL VOLUME', `${money(dashboardStats.volume)} USD`, 'All submitted receipts', '↗'],
+      ['TOTAL PROFIT', `${money(dashboardStats.total_profit)} USD`, `${Number(dashboardStats.profit_percentage || 0).toFixed(2)}% live profit rate`, '✓'],
+      ['COMPANY PROFIT', `${money(companyProfit)} USD`, 'Company share after agent payout', '◆'],
+      ['AGENT PAYOUT', `${money(dashboardStats.agent_payout)} USD`, `${Number(dashboardStats.agent_profit_percentage || 0).toFixed(2)}% agent share`, '◈'],
+      ['TRANSACTIONS', dashboardStats.transactions || 0, `${dashboardStats.completed_transactions || 0} completed`, '⇄'],
+    ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card dashboard-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, dashboardLoading ? '—' : value), h('small', null, caption)]))),
+    h('section', { className: 'admin-panel admin-dashboard-chart-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'TRANSACTION PERFORMANCE'), h('h2', null, 'Money transacted over time')]), h('span', { className: 'admin-live-tag' }, dashboardData ? `LIVE · ${dashboardPeriod.toUpperCase()}` : 'LOADING')]), dashboardGraph, h('div', { className: 'admin-dashboard-legend' }, [h('span', null, [h('i'), 'Transaction volume']), h('small', null, 'Amounts shown in USD / USDT')])]),
+    h('section', { className: 'admin-panel admin-dashboard-agents' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'TEAM EARNINGS'), h('h2', null, 'Agent payout ledger')]), h('span', { className: 'admin-count-tag' }, `${(dashboardData?.agents || []).length} agents`)]), h('p', { className: 'admin-muted admin-dashboard-note' }, 'Each transfer stores the live profit percentage; the agent receives half of the resulting profit.'), table(['Agent', 'Transfers', 'Volume', 'Total profit', 'Agent payout'], (dashboardData?.agents || []).length ? (dashboardData.agents || []).map(agent => h('tr', { key: agent.email }, [h('td', null, h('div', { className: 'admin-person-cell' }, [h('strong', null, agent.name), h('small', null, agent.email === 'unassigned' ? 'Unassigned' : agent.email)])), h('td', null, agent.transactions), h('td', null, `${money(agent.volume)} USD`), h('td', null, `${money(agent.total_profit)} USD`), h('td', null, `${money(agent.payout)} USD`)])) : [h('tr', { key: 'empty-dashboard-agents' }, h('td', { colSpan: 5, className: 'admin-empty-cell' }, 'No completed agent payouts in this period.'))], 'admin-compact-table')])
+  ]);
+
+  const overview = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-welcome' }, [h('div', null, [h('p', { className: 'kicker' }, 'EXCHANGE OPERATIONS'), h('h1', null, `Welcome back${email ? `, ${email.split('@')[0]}` : ''}`), h('p', { className: 'admin-muted' }, 'Here’s what’s happening across your exchange today.')]), h('div', { className: 'admin-overview-rate' }, [h('span', null, 'LIVE MARKET RATE'), h('strong', null, [loading ? '—' : money(raw), !loading && h('em', null, 'ETB')]), h('small', null, error ? 'Rate service unavailable' : `Updated ${clock(data?.created_at)}`)])]),
+    h('div', { className: 'admin-stat-grid' }, [
+      ['CUSTOMERS', customerCount, 'Registered user accounts', '◎'],
+      ['TRANSACTIONS', transactions.length, 'All receipt submissions', '⇄'],
+      ['NEEDS REVIEW', pendingCount, 'Transfers awaiting payment or receipt', '◷'],
+      ['CUSTOMER RATE', loading ? '—' : `${money(customerRate)} ETB`, 'After your adjustment', '↗'],
+    ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, value), h('small', null, caption)]))),
+    h('div', { className: 'admin-overview-grid' }, [
+      h('section', { className: 'admin-panel admin-recent-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'LATEST ACTIVITY'), h('h2', null, 'Recent transactions')]), h('button', { className: 'admin-link-button', onClick: () => { setQuery(''); setSection('transactions'); } }, 'View all →')]), table(['Reference', 'Sender', 'Amount', 'Method', 'Date', 'Status'], transactionRows(transactions.slice(0, 5), true), 'admin-compact-table')]),
+      h('section', { className: 'admin-panel admin-quick-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'QUICK CONTROL'), h('h2', null, 'Rate & pricing')]), h('span', { className: 'admin-live-tag' }, 'LIVE')]), h('div', { className: 'admin-quick-rate' }, [h('span', null, 'Market rate'), h('strong', null, loading ? '—' : `${money(raw)} ETB`), h('small', null, 'per 1 USD / USDT')]), h('div', { className: 'admin-quick-rate customer' }, [h('span', null, 'Customer rate'), h('strong', null, loading ? '—' : `${money(customerRate)} ETB`), h('small', null, `Deduction: ${money(deduction)} ETB`)]), h('button', { className: 'admin-secondary-button', onClick: () => setSection('rate') }, 'Manage rate →')]),
+    ]),
+  ]);
+
+  const rateView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'MARKET CONFIGURATION'), h('h1', null, 'Rate & pricing'), h('p', { className: 'admin-muted' }, 'Manage the live market rate and the customer deduction.')]), h('button', { className: 'admin-secondary-button', onClick: refreshAll, disabled: refreshing }, refreshing ? 'Refreshing…' : '↻ Refresh data')]),
+    h('div', { className: 'admin-rate-cards' }, [
+      h('article', { className: 'admin-market-card' }, [h('span', null, 'LIVE MARKET RATE'), h('strong', null, loading ? '—' : money(raw)), h('small', null, 'ETB per 1 USD / USDT'), h('div', { className: 'admin-market-foot' }, [h('span', { className: error ? 'admin-dot offline' : 'admin-dot' }), error ? 'Rate data unavailable' : `Last updated ${clock(data?.created_at)}`])]),
+      h('article', { className: 'admin-customer-card' }, [h('span', null, 'CUSTOMER RATE'), h('strong', null, loading ? '—' : money(customerRate)), h('small', null, 'ETB per 1 USD / USDT'), h('div', { className: 'admin-market-foot' }, `Market rate ${money(raw)} − deduction ${money(deduction)}`)]),
+    ]),
+    rateEditor(),
+  ]);
+
+  const usersView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER DIRECTORY'), h('h1', null, 'Users'), h('p', { className: 'admin-muted' }, `${customerCount} customer accounts and ${users.length - customerCount} staff accounts.`)]), h('label', { className: 'admin-search' }, [h('span', null, '⌕'), h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: 'Search name, email or phone' })])]),
+    h('section', { className: 'admin-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ALL ACCOUNTS'), h('h2', null, 'User directory')]), h('span', { className: 'admin-count-tag' }, `${filteredUsers.length} shown`)]), table(['Name & email', 'Phone', 'Account type', 'Joined'], userRows)]),
+  ]);
+
+  const agentsView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro admin-agents-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'AGENT MANAGEMENT'), h('h1', null, 'Agents'), h('p', { className: 'admin-muted' }, 'Create agent logins and manage multiple payment details for each agent.')]), h('button', { className: 'admin-primary-button', onClick: () => openAgentForm(null) }, '+ Add agent')]),
+    h('div', { className: 'admin-agent-summary' }, [
+      ['TOTAL AGENTS', agents.length, 'Active agent accounts'],
+      ['ZELLE DETAILS', agents.reduce((count, agent) => count + (agent.payment_details || []).filter(item => item.method === 'zelle').length, 0), 'Zelle accounts on file'],
+      ['CASH APP DETAILS', agents.reduce((count, agent) => count + (agent.payment_details || []).filter(item => item.method === 'cashapp').length, 0), 'Cash App accounts on file'],
+    ].map(([label, value, caption]) => h('article', { className: 'admin-agent-summary-card', key: label }, [h('span', null, label), h('strong', null, value), h('small', null, caption)]))),
+    h('div', { className: 'admin-agent-toolbar' }, [h('div', null, [h('p', { className: 'kicker' }, 'TEAM DIRECTORY'), h('h2', null, 'Agent accounts')]), h('label', { className: 'admin-search' }, [h('span', null, '⌕'), h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: 'Search agents or payment details' })])]),
+    h('section', { className: 'admin-panel admin-agents-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'LOGIN & PAYMENT DETAILS'), h('h2', null, 'Agent directory')]), h('span', { className: 'admin-count-tag' }, `${filteredAgents.length} agents`)]), table(['Agent', 'Payment details', 'Created', ''], agentRows)]),
+  ]);
+
+  const transactionsView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'PAYMENT ACTIVITY'), h('h1', null, 'Transactions'), h('p', { className: 'admin-muted' }, 'Review submitted payment receipts and their details.')]), h('label', { className: 'admin-search' }, [h('span', null, '⌕'), h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: 'Search sender, customer or bank' })])]),
+    h('div', { className: 'admin-filter-row' }, [h('div', { className: 'admin-filter-tabs' }, [['all', 'All activity'], ['submitted', 'Needs review']].map(([id, label]) => h('button', { key: id, className: transactionFilter === id ? 'selected' : '', onClick: () => setTransactionFilter(id) }, label))), h('span', { className: 'admin-count-tag' }, `${filteredTransactions.length} transactions`)]),
+    h('section', { className: 'admin-panel admin-transactions-panel' }, table(['Reference', 'Sender', 'Receiver', 'Amount', 'Method', 'Date', 'Status'], transactionRows(filteredTransactions))),
+  ]);
+
+  const pendingTransactionsView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'TRANSFER MONITOR'), h('h1', null, 'Pending transactions'), h('p', { className: 'admin-muted' }, 'Transfers remain here until the admin marks the receipt Complete.')]), h('span', { className: 'admin-count-tag pending-count-tag' }, `${pendingCount} active`)]),
+    h('section', { className: 'admin-panel admin-transactions-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'LIVE TRANSFER QUEUE'), h('h2', null, 'Customer payment requests')]), h('span', { className: 'admin-count-tag' }, `${pendingOrders.length} total`)]), table(['Reference', 'Customer / agent', 'Sender', 'Recipient / bank', 'Amount', 'Assigned payment account', 'Status', 'Payment window'], pendingOrderRows)]),
+  ]);
+
+  const bannerPreview = bannerItems.length
+    ? bannerItems.map((item, index) => h('article', { className: 'admin-banner-preview-card', key: `${item.name}-${index}` }, [h('img', { src: item.preview, alt: item.name }), h('div', null, [h('span', null, `BANNER ${index + 1}`), h('strong', null, item.name)]), h('button', { type: 'button', onClick: () => setBannerItems(current => current.filter((_image, imageIndex) => imageIndex !== index)), 'aria-label': `Remove banner ${index + 1}` }, '×')]))
+    : h('div', { className: 'admin-banner-empty' }, [h('span', null, '▧'), h('strong', null, 'Your previews will appear here'), h('small', null, 'Upload one, two, or three banners to publish a carousel.')]);
+
+  const promotionsView = h('div', { className: 'admin-view' }, [
+    h('form', { className: 'admin-banner-studio', onSubmit: saveBanners }, [
+      h('div', { className: 'admin-banner-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'HOME BANNER STUDIO'), h('h1', null, 'Publish a customer banner'), h('p', { className: 'admin-muted' }, 'Add a topic and up to three images. Customers will see them on the Home page.')]), h('span', { className: 'admin-count-tag' }, `${bannerItems.length}/3 IMAGES`)]),
+      h('label', { className: 'admin-input-label admin-banner-topic' }, ['Banner topic', h('input', { maxLength: 160, value: bannerTopic, onChange: event => setBannerTopic(event.target.value), placeholder: 'Your banner headline' })]),
+      h('label', { className: 'admin-banner-upload' }, [h('span', { className: 'admin-banner-upload-icon' }, '+'), h('strong', null, 'Add banner images'), h('small', null, 'PNG, JPG, or WEBP · up to 3 images · 6 MB each'), h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, onChange: selectBannerFiles })]),
+      h('div', { className: 'admin-banner-preview-grid' }, bannerPreview),
+      bannerMessage && h('p', { className: bannerMessage.includes('published') ? 'admin-success' : 'admin-error' }, bannerMessage),
+      h('div', { className: 'admin-banner-actions' }, [h('button', { className: 'admin-secondary-button', type: 'button', onClick: () => setBannerItems([]), disabled: !bannerItems.length || bannerSaving }, 'Clear images'), h('button', { className: 'admin-primary-button', disabled: bannerSaving || bannerLoading }, bannerSaving ? 'Publishing...' : 'Publish to Home')]),
+    ]),
+  ]);
+
+  const messagesView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER COMMUNICATION'), h('h1', null, 'Messages'), h('p', { className: 'admin-muted' }, 'Open a customer conversation to read and reply.')]), h('span', { className: 'admin-count-tag' }, `${supportMessages.filter(item => item.status === 'unread').length} unread`)]),
+    selectedSupportConversation ? h('section', { className: 'admin-open-conversation' }, [
+      h('div', { className: 'admin-conversation-heading' }, [h('button', { type: 'button', className: 'admin-secondary-button', onClick: () => setSelectedSupportEmail(null) }, '← Inbox'), h('div', null, [h('strong', null, selectedSupportConversation.name), h('small', null, selectedSupportConversation.email)])]),
+      h('div', { className: 'admin-conversation-thread' }, selectedSupportConversation.messages.map(renderSupportThreadMessage)),
+      h('form', { className: 'admin-reply-form admin-conversation-reply', onSubmit: event => { event.preventDefault(); sendSupportReply(selectedSupportConversation.latest.id); } }, [h('textarea', { value: supportReplyDrafts[selectedSupportConversation.latest.id] || '', onChange: event => setSupportReplyDrafts(current => ({ ...current, [selectedSupportConversation.latest.id]: event.target.value })), placeholder: `Reply to ${selectedSupportConversation.name}...`, maxLength: 2000 }), h('button', { type: 'submit', className: 'admin-primary-button', disabled: !(supportReplyDrafts[selectedSupportConversation.latest.id] || '').trim() }, 'Send reply')]),
+    ]) : supportConversations.length ? h('div', { className: 'admin-support-inbox' }, supportConversations.map(conversation => h('button', { type: 'button', className: `admin-inbox-row ${conversation.unread ? 'has-unread' : ''}`, key: conversation.email, onClick: () => openSupportConversation(conversation.email) }, [h('span', { className: 'admin-inbox-avatar' }, conversation.name.slice(0, 1).toUpperCase()), h('span', { className: 'admin-inbox-content' }, [h('span', { className: 'admin-inbox-topline' }, [h('strong', null, conversation.name), h('time', null, new Date(conversation.latest.created_at).toLocaleString())]), h('small', null, conversation.email), h('span', { className: 'admin-inbox-preview' }, conversation.latest.message || (conversation.latest.attachment_original ? `Attachment: ${conversation.latest.attachment_original}` : 'Attachment'))]), conversation.unread > 0 && h('span', { className: 'admin-inbox-unread' }, conversation.unread)]))) : h('section', { className: 'admin-message-empty' }, [h('span', null, '✉'), h('h2', null, 'No messages yet'), h('p', null, 'Customer conversations will appear here.')]),
+  ]);
+
+  const settingsView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'WORKSPACE PREFERENCES'), h('h1', null, 'Settings'), h('p', { className: 'admin-muted' }, 'Account and dashboard information.')])]),
+    h('section', { className: 'admin-panel admin-settings-card' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'SIGNED-IN ACCOUNT'), h('h2', null, 'Administrator profile')]), h('span', { className: 'admin-role role-admin' }, 'Admin')]), h('div', { className: 'admin-profile-row' }, [h('span', { className: 'admin-profile-avatar' }, (email || 'A').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, email), h('small', null, 'Administrator access')])]), h('div', { className: 'admin-setting-row' }, [h('div', null, [h('strong', null, 'Market data connection'), h('small', null, 'Rate API and database status')]), h('span', { className: `admin-connection ${error ? 'offline' : ''}` }, [h('i'), error ? 'Unavailable' : 'Connected'])]), h('div', { className: 'admin-setting-row' }, [h('div', null, [h('strong', null, 'Dashboard colors'), h('small', null, 'Exchange dark green theme')]), h('span', { className: 'admin-theme-chip' }, [h('i'), 'Active'])]), h('button', { className: 'admin-signout-button', onClick: onHome }, 'Sign out of admin dashboard')]),
+  ]);
+
+  const views = { dashboard: dashboardView, 'crypto-wallet': cryptoWalletView, overview, rate: rateView, users: usersView, agents: agentsView, transactions: transactionsView, pending: pendingTransactionsView, messages: messagesView, promotions: promotionsView, settings: settingsView };
+  return h('main', { className: 'admin-shell' }, [
+    h('aside', { className: `admin-sidebar ${menuOpen ? 'menu-open' : ''}` }, [
+      h('div', { className: 'admin-brand' }, [h('div', { className: 'admin-brand-mark' }, '↗'), h('div', null, [h('strong', null, 'rate'), h('span', null, 'exchange')]), h('button', { className: 'admin-mobile-close', onClick: () => setMenuOpen(false), 'aria-label': 'Close menu' }, '×')]),
+      h('div', { className: 'admin-nav-caption' }, 'WORKSPACE'),
+      h('nav', { className: 'admin-nav', 'aria-label': 'Admin navigation' }, navItems.map(item => h('button', { key: item.id, className: `admin-nav-item ${section === item.id ? 'active' : ''}`, onClick: () => { setSection(item.id); setMenuOpen(false); setQuery(''); } }, [h('span', { className: 'admin-nav-icon' }, item.icon), h('span', null, item.label), item.id === 'pending' && pendingCount > 0 && h('b', { className: 'admin-nav-badge' }, pendingCount)]))),
+      h('div', { className: 'admin-sidebar-spacer' }),
+      h('div', { className: 'admin-sidebar-status' }, [h('span', { className: error ? 'admin-dot offline' : 'admin-dot' }), h('div', null, [h('strong', null, error ? 'Rate service offline' : 'All systems normal'), h('small', null, 'Exchange connection')])]),
+      h('button', { className: 'admin-sidebar-account', onClick: () => setSection('settings') }, [h('span', { className: 'admin-avatar' }, (email || 'A').slice(0, 1).toUpperCase()), h('span', null, [h('strong', null, email || 'Administrator'), h('small', null, 'Admin account')]), h('b', null, '···')]),
+    ]),
+    h('section', { className: 'admin-main' }, [
+      h('header', { className: 'admin-topbar' }, [h('div', { className: 'admin-topbar-left' }, [h('button', { className: 'admin-menu-toggle', onClick: () => setMenuOpen(true), 'aria-label': 'Open menu' }, '☰'), h('div', { className: 'admin-breadcrumb' }, [h('span', null, 'Workspace'), h('b', null, '/'), h('strong', null, sectionTitle)])]), h('div', { className: 'admin-topbar-actions' }, [h('span', { className: `admin-connection ${error ? 'offline' : ''}` }, [h('i'), error ? 'API offline' : 'API connected']), h('button', { className: 'admin-refresh-button', onClick: refreshAll, disabled: refreshing }, refreshing ? 'Refreshing…' : '↻ Refresh'), h('button', { className: 'admin-top-avatar', onClick: () => setSection('settings'), title: email }, (email || 'A').slice(0, 1).toUpperCase())])]),
+      h('div', { className: 'admin-content' }, views[section]),
+      h('footer', { className: 'admin-footer' }, [h('span', null, 'RATE EXCHANGE · ADMIN WORKSPACE'), h('span', null, 'USD / USDT → ETB')]),
+    ]),
+    menuOpen && h('button', { className: 'admin-menu-backdrop', onClick: () => setMenuOpen(false), 'aria-label': 'Close navigation' }),
+    agentModal && h('div', { className: 'admin-modal-backdrop', onClick: event => { if (event.target === event.currentTarget) closeAgentForm(); } }, h('section', { className: 'admin-agent-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'admin-agent-modal-title' }, [
+      h('div', { className: 'admin-modal-heading' }, [h('div', null, [h('p', { className: 'kicker' }, editingAgent ? 'AGENT PROFILE' : 'NEW TEAM MEMBER'), h('h2', { id: 'admin-agent-modal-title' }, editingAgent ? 'Edit agent details' : 'Create agent account'), h('p', { className: 'admin-muted' }, editingAgent ? 'Update their name and payment details.' : 'Set up login access and add their payment details.')]), h('button', { className: 'admin-modal-close', type: 'button', onClick: closeAgentForm, 'aria-label': 'Close dialog' }, '×')]),
+      h('form', { className: 'admin-agent-form', onSubmit: submitAgent }, [
+        h('label', null, ['Full name', h('input', { required: true, maxLength: 120, value: agentForm.fullName, onChange: event => setAgentForm({ ...agentForm, fullName: event.target.value }), placeholder: 'Agent full name' })]),
+        h('label', null, ['Login email', h('input', { type: 'email', required: true, disabled: Boolean(editingAgent), value: agentForm.email, onChange: event => setAgentForm({ ...agentForm, email: event.target.value }), placeholder: 'agent@example.com' })]),
+        !editingAgent && h('label', null, ['Temporary password', h('input', { type: 'password', required: true, minLength: 8, autoComplete: 'new-password', value: agentForm.password, onChange: event => setAgentForm({ ...agentForm, password: event.target.value }), placeholder: 'At least 8 characters' })]),
+        h('div', { className: 'admin-payment-fields-title' }, [h('span', null, 'PAYMENT DETAILS'), h('small', null, 'Add as many accounts as needed')]),
+        h('div', { className: 'admin-payment-detail-editor' }, agentForm.paymentDetails.map((item, index) => h('div', { className: 'admin-payment-detail-row', key: index }, [
+          h('select', { value: item.method, onChange: event => updatePaymentDetail(index, 'method', event.target.value), 'aria-label': `Payment method ${index + 1}` }, [h('option', { value: 'zelle' }, 'Zelle'), h('option', { value: 'cashapp' }, 'Cash App')]),
+          h('input', { maxLength: 240, value: item.details, onChange: event => updatePaymentDetail(index, 'details', event.target.value), placeholder: item.method === 'zelle' ? 'Zelle email or phone' : 'Cash App $Cashtag or account details', 'aria-label': `${item.method === 'zelle' ? 'Zelle' : 'Cash App'} details ${index + 1}` }),
+          h('button', { className: 'admin-remove-payment', type: 'button', onClick: () => removePaymentDetail(index), 'aria-label': 'Remove payment detail' }, '×'),
+        ]))),
+        h('button', { className: 'admin-add-payment', type: 'button', onClick: addPaymentDetail, disabled: agentForm.paymentDetails.length >= 20 }, '+ Add another payment detail'),
+        agentError && h('p', { className: 'admin-error' }, agentError),
+        h('div', { className: 'admin-modal-actions' }, [h('button', { className: 'admin-cancel-button', type: 'button', onClick: closeAgentForm }, 'Cancel'), h('button', { className: 'admin-primary-button', disabled: agentSaving }, agentSaving ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent')]),
+      ]),
+    ])),
+  ]);
+}
 
 function Home({ onLogin }) { const { data, error, loading, reload } = useApi('/api/usdt-to-birr'); const rate = data ? Number(data.birr) - Number(data.deduction) : null; const [amount, setAmount] = useState('1'); const converted = useMemo(() => rate ? Number(amount || 0) * rate : 0, [amount, rate]); return h(Shell, { onHome: () => {} }, h('section', { className: 'hero' }, [h('p', { className: 'kicker' }, 'USD / USDT  TO  BIRR'), h('h1', null, 'The rate that moves with you.'), h('p', { className: 'subtitle' }, 'A clear, real-time view of today’s market rate.'), h('div', { className: 'rate-card' }, [h('div', { className: 'rate-card-top' }, [h('span', null, 'CURRENT RATE'), h('span', { className: 'source' }, 'MARKET RATE')]), h('div', { className: 'rate-value' }, [loading && !rate ? '—' : money(rate), h('small', null, 'ETB')]), h('div', { className: 'rate-foot' }, [h('span', null, '1 USD / USDT'), h('span', null, data ? `Updated ${clock(data.created_at)}` : error ? 'Offline' : 'Updating…')])]), h('div', { className: 'no-fee' }, [h('b', null, '✓'), h('span', null, [h('strong', null, 'No transaction fee'), h('small', null, 'What you see is what you get.')])]), h('section', { className: 'converter' }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, 'QUICK CONVERTER'), h('h2', null, 'Know your number')]), h('span', { className: `connection ${error ? 'offline' : ''}` }, [h('i'), error ? 'Offline' : 'Connected'])]), h('label', { className: 'input-wrap' }, [h('span', null, 'USD / USDT'), h('input', { inputMode: 'decimal', value: amount, onChange: e => setAmount(e.target.value) })]), h('div', { className: 'equals' }, '↓'), h('div', { className: 'result-wrap' }, [h('span', null, 'BIRR'), h('strong', null, rate ? money(converted) : '—')])]), h('div', { className: 'login-grid' }, [h('button', { className: 'login-card', onClick: () => onLogin('user') }, [h('span', null, '↗'), h('b', null, 'User login'), h('small', null, 'Upload a receipt')]), h('button', { className: 'login-card agent', onClick: () => onLogin('agent') }, [h('span', null, '◈'), h('b', null, 'Agent login'), h('small', null, 'View live database rate')])]), h('footer', null, [h('span', null, 'Market data refreshes automatically'), h('button', { onClick: reload, disabled: loading }, loading ? 'Refreshing…' : 'Refresh rate  ↻')]) ])); }
 
-function App() { const saved = (() => { try { return JSON.parse(localStorage.getItem('exchange_session') || 'null'); } catch { return null; } })(); const [page, setPage] = useState(saved?.adminstatus ? 'admin' : saved?.role || 'home'); const [role, setRole] = useState(saved?.role || null); const [email, setEmail] = useState(saved?.email || ''); const [name, setName] = useState(saved?.name || ''); const login = selected => { setRole(selected); setPage('login'); }; const done = account => { const session = { role: account.role, email: account.email, name: account.name || '', adminstatus: account.adminstatus }; localStorage.setItem('exchange_session', JSON.stringify(session)); setEmail(account.email); setName(account.name || ''); setPage(account.adminstatus ? 'admin' : account.role); }; const home = () => { localStorage.removeItem('exchange_session'); setPage('home'); setRole(null); setEmail(''); setName(''); }; if (page === 'login') return h(Login, { role, onBack: home, onLogin: done, onRegister: () => setPage('register') }); if (page === 'register') return h(Registration, { onBack: () => setPage('login'), onRegistered: done }); if (page === 'user') return h(UserPortal, { email, name, onHome: home }); if (page === 'agent') return h(AgentPortal, { email, onHome: home }); if (page === 'admin') return h(AdminPortal, { email, onHome: home }); return h(Home, { onLogin: login }); }
+function App() { const saved = (() => { try { return JSON.parse(localStorage.getItem('exchange_session') || 'null'); } catch { return null; } })(); const [page, setPage] = useState(saved?.token ? saved?.adminstatus ? 'admin' : saved?.role || 'home' : 'home'); const [role, setRole] = useState(saved?.role || null); const [email, setEmail] = useState(saved?.token ? saved?.email || '' : ''); const [name, setName] = useState(saved?.token ? saved?.name || '' : ''); const login = selected => { setRole(selected); setPage('login'); }; const done = account => { const session = { role: account.role, email: account.email, name: account.name || '', adminstatus: account.adminstatus, token: account.token, expiresAt: account.expiresAt }; localStorage.setItem('exchange_session', JSON.stringify(session)); setEmail(account.email); setName(account.name || ''); setPage(account.adminstatus ? 'admin' : account.role); }; const home = () => { try { const session = JSON.parse(localStorage.getItem('exchange_session') || 'null'); if (session?.token) fetch('http://localhost:3001/api/logout', { method: 'POST' }); } catch {} localStorage.removeItem('exchange_session'); setPage('home'); setRole(null); setEmail(''); setName(''); }; if (page === 'login') return h(Login, { role, onBack: home, onLogin: done, onRegister: () => setPage('register') }); if (page === 'register') return h(Registration, { onBack: () => setPage('login'), onRegistered: done }); if (page === 'user') return h(UserPortal, { email, name, onHome: home }); if (page === 'agent') return h(AgentPortal, { email, onHome: home }); if (page === 'admin') return h(AdminPortal, { email, onHome: home }); return h(Home, { onLogin: login }); }
 createRoot(document.getElementById('root')).render(h(App));
 </script>
 </body>

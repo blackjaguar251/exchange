@@ -2,9 +2,9 @@ services:
   - type: web
     name: exchange-backend
     runtime: node
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: npm start
+    rootDir: .
+    buildCommand: npm --prefix backend install
+    startCommand: npm --prefix backend start
     envVars:
       - key: NODE_ENV
         value: production
@@ -12,20 +12,7 @@ services:
         sync: false
       - key: P2P_ARMY_API_KEY
         sync: false
-      - key: FRONTEND_ORIGIN
-        fromService:
-          type: web
-          name: exchange-frontend
-          envVarKey: RENDER_EXTERNAL_URL
-  - type: web
-    name: exchange-frontend
-    runtime: node
-    rootDir: frontend
-    buildCommand: npm install
-    startCommand: npm start
-    envVars:
-      - key: EXCHANGE_API_URL
-        fromService:
-          type: web
-          name: exchange-backend
-          envVarKey: RENDER_EXTERNAL_URL
+      - key: BIRRTRUST_API_KEY
+        sync: false
+      - key: BIRRTRUST_API_URL
+        sync: false

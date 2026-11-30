@@ -4,7 +4,7 @@ Mobile-first USD/USDT to Birr exchange application.
 
 ## Local development
 
-Run the backend and frontend in separate terminals:
+Run the backend; it serves the frontend and API together on the same port:
 
 ```powershell
 cd backend
@@ -12,12 +12,11 @@ npm install
 npm run dev
 ```
 
-```powershell
-cd frontend
-npm run dev
-```
+Open `http://localhost:3001` (or the port set in `backend/.env`).
 
-The backend reads `DATABASE_URL`, `P2P_ARMY_API_KEY`, and `FRONTEND_ORIGIN` from its environment. Never commit `backend/.env`.
+The backend reads `DATABASE_URL`, `P2P_ARMY_API_KEY`, `BIRRTRUST_API_KEY`, `BIRRTRUST_API_URL`, and `FRONTEND_ORIGIN` from its environment. `BIRRTRUST_API_KEY` and `BIRRTRUST_API_URL` are used server-side for completed receipt verification. Never commit `backend/.env`.
+
+Uploaded assets use the canonical `backend/uploadFile` directory: public banners are stored in `backend/uploadFile/banners`, while user receipts and support attachments are stored in `backend/uploadFile/user_receipt` and are served only through authenticated API routes.
 
 ## Render and Neon
 

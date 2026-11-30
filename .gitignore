@@ -1,6 +1,6 @@
 backend/.env
 backend/node_modules/
-backend/upliadFile/*
-!backend/upliadFile/.gitkeep
+backend/uploadFile/*
+!backend/uploadFile/.gitkeep
 frontend/node_modules/
 .DS_Store
