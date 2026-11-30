@@ -11,7 +11,9 @@
 <div id="root"></div>
 <script type="module">
 window.EXCHANGE_API_URL = '__EXCHANGE_API_URL__';
-const configuredApi = window.EXCHANGE_API_URL === '__EXCHANGE_API_URL__' ? '' : window.EXCHANGE_API_URL;
+const configuredApi = window.EXCHANGE_API_URL === '__EXCHANGE_API_URL__'
+  ? (['localhost', '127.0.0.1'].includes(window.location.hostname) ? '' : 'https://exchange-boz3.onrender.com')
+  : window.EXCHANGE_API_URL;
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, init = {}) => {
   const url = typeof input === 'string' ? input.replace('http://localhost:3001', configuredApi) : input;

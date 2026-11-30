@@ -44,6 +44,7 @@ app.use((_request, response, next) => {
   const origin = _request.headers.origin
   const allowedOrigins = new Set([
     process.env.FRONTEND_ORIGIN,
+    'https://blackjaguar251.github.io',
     'http://localhost:5175',
     'http://127.0.0.1:5175',
   ].filter(Boolean))
