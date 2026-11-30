@@ -705,7 +705,7 @@ function AdminPortal({ email, onHome }) {
     if (!window.confirm(`Give administrator access to ${name || email}?`)) return;
     setAccountRemoving(`promote-${email}`);
     setMessage('');
-    fetch(`http://localhost:3001/api/admin/users/${encodeURIComponent(email)}/admin-status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ adminstatus: true }) })
+    fetch(`http://localhost:3001/api/admin/accounts/${encodeURIComponent(email)}/admin-status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ adminstatus: true }) })
       .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
       .then(() => { setMessage('Administrator access granted.'); return Promise.all([loadUsers(), loadAdministrators()]); })
       .catch(error => setMessage(error.message || 'Could not grant administrator access.'))
@@ -1076,6 +1076,7 @@ function AdminPortal({ email, onHome }) {
   ]);
 
   const agentsView = h('div', { className: 'admin-view' }, [
+    h('section', { className: 'admin-panel admin-promote-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'ROLE MANAGEMENT'), h('h2', null, 'Agent administrator access')]), h('span', { className: 'admin-count-tag' }, `${agents.length} agents`)]), agents.length ? h('div', { className: 'admin-promote-list' }, agents.map(agent => h('div', { className: 'admin-promote-row', key: agent.email }, [h('div', { className: 'admin-person-cell admin-user-cell' }, [h('span', { className: 'admin-avatar' }, (agent.full_name || agent.email || '?').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, agent.full_name || 'Unnamed agent'), h('small', null, agent.email)])]), h('button', { type: 'button', className: 'admin-promote-account', disabled: accountRemoving === `promote-${agent.email}`, onClick: () => grantAdminStatus(agent.email, agent.full_name || agent.email) }, accountRemoving === `promote-${agent.email}` ? 'Updating…' : 'Make admin')]))) : h('p', { className: 'admin-muted' }, 'No regular agents available.')]),
     h('div', { className: 'admin-page-intro admin-agents-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'AGENT MANAGEMENT'), h('h1', null, 'Agents'), h('p', { className: 'admin-muted' }, 'Create agent logins and manage multiple payment details for each agent.')]), h('button', { className: 'admin-primary-button', onClick: () => openAgentForm(null) }, '+ Add agent')]),
     h('div', { className: 'admin-agent-summary' }, [
       ['TOTAL AGENTS', agents.length, 'Active agent accounts'],

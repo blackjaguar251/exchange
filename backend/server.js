@@ -129,12 +129,12 @@ app.get('/api/admin/administrators', requireAdmin, async (_request, response) =>
   }
 })
 
-app.put('/api/admin/users/:email/admin-status', requireAdmin, async (request, response) => {
+app.put('/api/admin/accounts/:email/admin-status', requireAdmin, async (request, response) => {
   const email = String(request.params.email || '').trim().toLowerCase()
   const adminstatus = request.body?.adminstatus !== false
   try {
-    const result = await pool.query("UPDATE exchange_users SET adminstatus = $1 WHERE email = $2 AND role = 'user' RETURNING email, full_name, role, adminstatus", [adminstatus, email])
-    if (!result.rows[0]) return response.status(404).json({ error: 'User account not found' })
+    const result = await pool.query("UPDATE exchange_users SET adminstatus = $1 WHERE email = $2 AND role IN ('user', 'agent') RETURNING email, full_name, role, adminstatus", [adminstatus, email])
+    if (!result.rows[0]) return response.status(404).json({ error: 'Customer or agent account not found' })
     return response.json({ ok: true, account: result.rows[0] })
   } catch (error) {
     return response.status(500).json({ error: `Administrator status could not be updated: ${error.message}` })
