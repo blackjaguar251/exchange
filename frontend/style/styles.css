@@ -530,6 +530,19 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-visitor-table-panel { margin-top: 16px; }
 .admin-visitor-table-panel .admin-table-wrap { overflow-x: auto; }
 .admin-visitor-table-panel table { min-width: 920px; }
+.admin-forecast-panel, .admin-map-panel { margin-top: 16px; }
+.admin-forecast-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.admin-forecast-item { display: grid; gap: 5px; padding: 14px; border: 1px solid #8bf5bb20; border-radius: 12px; background: #07171e66; }
+.admin-forecast-item strong { color: #8bf5bb; font-family: 'DM Mono', monospace; font-size: 22px; font-weight: 500; }
+.admin-forecast-item span { color: #e9f3ec; font-size: 11px; }
+.admin-forecast-item small, .admin-forecast-caption { color: #789b94; font-size: 9px; }
+.admin-forecast-caption { margin: 14px 0 0; }
+.admin-visitor-map { display: grid; gap: 12px; }
+.admin-visitor-map svg { display: block; width: 100%; min-height: 260px; border: 1px solid #8bf5bb20; border-radius: 14px; background: radial-gradient(circle at 50% 50%, #15383c, #07171e 70%); }
+.admin-map-grid-line { stroke: #8bf5bb18; stroke-width: .18; stroke-dasharray: 1 1; }
+.admin-map-marker circle { fill: #8bf5bb; stroke: #d9ffe9; stroke-width: .35; filter: drop-shadow(0 0 2px #8bf5bb); }
+.admin-map-legend { display: flex; flex-wrap: wrap; gap: 7px; }
+.admin-map-legend span { padding: 5px 8px; border: 1px solid #8bf5bb24; border-radius: 7px; color: #a5f7c7; background: #8bf5bb0b; font-family: 'DM Mono', monospace; font-size: 9px; }
 .admin-analytics-grid .admin-device-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 18px; }
 .admin-analytics-grid .admin-device-row span, .admin-analytics-grid .admin-device-row strong, .admin-analytics-grid .admin-device-row small { margin: 0; white-space: nowrap; }
 .admin-analytics-grid .admin-recent-visitor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 18px; }
@@ -543,6 +556,7 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
   .admin-conversation-reply { grid-template-columns: minmax(0, 1fr); }
   .admin-conversation-reply .admin-primary-button { width: 100%; }
   .admin-analytics-grid { grid-template-columns: 1fr; }
+  .admin-forecast-grid { grid-template-columns: 1fr; }
   .admin-device-row, .admin-recent-visitor { align-items: flex-start; flex-direction: column; gap: 5px; }
   .admin-device-row strong { margin-left: 0; }
   .admin-analytics-grid .admin-device-row, .admin-analytics-grid .admin-recent-visitor { display: flex; }

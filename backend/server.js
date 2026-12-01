@@ -5,6 +5,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import geoip from 'geoip-lite'
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -69,6 +70,12 @@ function requestIp(request) {
   return forwarded || request.ip || request.socket?.remoteAddress || 'unknown'
 }
 
+function approximateLocation(ip) {
+  const normalized = String(ip || '').replace(/^::ffff:/, '')
+  const location = geoip.lookup(normalized)
+  return location ? { countryCode: location.country || '', region: location.region || '', city: location.city || '', latitude: location.ll?.[0] || null, longitude: location.ll?.[1] || null } : { countryCode: '', region: '', city: '', latitude: null, longitude: null }
+}
+
 async function createSession(account) {
   const token = crypto.randomBytes(32).toString('hex')
   const expiresAt = new Date(Date.now() + sessionDurationMs)
@@ -115,6 +122,7 @@ app.post('/api/analytics/visit', async (request, response) => {
       accountEmail = session.rows[0]?.account_email || null
     }
     const userAgent = String(request.headers['user-agent'] || '').slice(0, 500)
+    const location = approximateLocation(requestIp(request))
     const details = request.body?.details || {}
     const language = analyticsText(details.language, 40)
     const timezone = analyticsText(details.timezone, 80)
@@ -126,9 +134,10 @@ app.post('/api/analytics/visit', async (request, response) => {
     await pool.query(`
       INSERT INTO exchange_visitor_events
         (visitor_key, account_email, ip_fingerprint, device_type, browser, operating_system,
-         language, timezone, screen_width, screen_height, referrer, traffic_source, campaign, page)
-      VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, 0), NULLIF($10, 0), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14)
-    `, [analyticsHash(visitorId), accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), visitorBrowser(userAgent), visitorOs(userAgent), language, timezone, screenWidth, screenHeight, referrer, source, campaign, page])
+         language, timezone, screen_width, screen_height, referrer, traffic_source, campaign,
+         country_code, region, city, latitude, longitude, page)
+      VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, 0), NULLIF($10, 0), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), $17, $18, $19)
+    `, [analyticsHash(visitorId), accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), visitorBrowser(userAgent), visitorOs(userAgent), language, timezone, screenWidth, screenHeight, referrer, source, campaign, location.countryCode, location.region, location.city, location.latitude, location.longitude, page])
     return response.status(202).json({ ok: true })
   } catch (error) {
     // Analytics must never make the customer-facing site fail.
@@ -532,7 +541,7 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
   const period = String(request.query.period || 'week').toLowerCase()
   const duration = periods[period] || periods.week
   try {
-    const [summary, devices, series, recent] = await Promise.all([
+    const [summary, devices, seriesResult, recent, locations] = await Promise.all([
       pool.query(`
         WITH current_visitors AS (
           SELECT visitor_key, COUNT(*) AS visits
@@ -555,11 +564,13 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
         GROUP BY device_type ORDER BY visitors DESC, device
       `, [duration]),
       pool.query(`
-        SELECT date_trunc('day', bucket)::date AS date, SUM(visits)::int AS visits, SUM(unique_visitors)::int AS unique_visitors
+        SELECT date_trunc('day', bucket)::date AS date, SUM(visits)::int AS visits, SUM(unique_visitors)::int AS unique_visitors, SUM(new_visitors)::int AS new_visitors
         FROM (
-          SELECT date_trunc('day', created_at) AS bucket, COUNT(*) AS visits, COUNT(DISTINCT visitor_key) AS unique_visitors
-          FROM exchange_visitor_events
-          WHERE created_at >= NOW() - $1::interval
+          SELECT date_trunc('day', e.created_at) AS bucket, COUNT(*) AS visits, COUNT(DISTINCT e.visitor_key) AS unique_visitors,
+                 COUNT(DISTINCT e.visitor_key) FILTER (WHERE first_seen.first_seen_at >= date_trunc('day', e.created_at)) AS new_visitors
+          FROM exchange_visitor_events e
+          JOIN (SELECT visitor_key, MIN(created_at) AS first_seen_at FROM exchange_visitor_events GROUP BY visitor_key) first_seen USING (visitor_key)
+          WHERE e.created_at >= NOW() - $1::interval
           GROUP BY 1
         ) daily GROUP BY bucket ORDER BY bucket
       `, [duration]),
@@ -568,6 +579,8 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
                MAX(browser) AS browser, MAX(operating_system) AS operating_system, MAX(language) AS language,
                MAX(timezone) AS timezone, MAX(screen_width)::int AS screen_width, MAX(screen_height)::int AS screen_height,
                MAX(referrer) AS referrer, MAX(traffic_source) AS traffic_source, MAX(campaign) AS campaign,
+               MAX(country_code) AS country_code, MAX(region) AS region, MAX(city) AS city,
+               MAX(latitude)::numeric AS latitude, MAX(longitude)::numeric AS longitude,
                (ARRAY_AGG(page ORDER BY created_at ASC))[1] AS landing_page,
                COUNT(*)::int AS visits, BOOL_OR(account_email IS NOT NULL) AS registered,
                MAX(created_at) AS last_seen
@@ -575,8 +588,20 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
         WHERE created_at >= NOW() - $1::interval
         GROUP BY visitor_key ORDER BY last_seen DESC LIMIT 50
       `, [duration]),
+      pool.query(`
+        SELECT country_code, MAX(region) AS region, MAX(city) AS city, MAX(latitude)::numeric AS latitude, MAX(longitude)::numeric AS longitude,
+               COUNT(DISTINCT visitor_key)::int AS visitors, COUNT(*)::int AS visits
+        FROM exchange_visitor_events
+        WHERE created_at >= NOW() - $1::interval AND country_code IS NOT NULL AND country_code <> ''
+        GROUP BY country_code ORDER BY visitors DESC, country_code
+      `, [duration]),
     ])
-    return response.json({ period: periods[period] ? period : 'week', summary: summary.rows[0], devices: devices.rows, series: series.rows, recent: recent.rows })
+    const series = seriesResult.rows
+    const recentDays = series.slice(-7)
+    const averageNewVisitors = recentDays.length ? recentDays.reduce((total, item) => total + Number(item.new_visitors || 0), 0) / recentDays.length : 0
+    const today = series[series.length - 1] || { new_visitors: 0, visits: 0, unique_visitors: 0 }
+    const forecast = { expected_new_visitors_today: Math.round(averageNewVisitors * 10) / 10, new_visitors_today: Number(today.new_visitors || 0), returning_visitors_today: Math.max(0, Number(today.unique_visitors || 0) - Number(today.new_visitors || 0)), signal: averageNewVisitors >= 2 ? 'Likely visitor demand' : averageNewVisitors >= 0.5 ? 'Possible visitor demand' : 'Low visitor demand', confidence: recentDays.length >= 3 ? 'Based on recent daily activity' : 'Waiting for more daily activity' }
+    return response.json({ period: periods[period] ? period : 'week', summary: summary.rows[0], devices: devices.rows, series, recent: recent.rows, locations: locations.rows, forecast })
   } catch (error) {
     return response.status(500).json({ error: `Visitor analytics unavailable: ${error.message}` })
   }
@@ -1563,6 +1588,11 @@ app.listen(port, '0.0.0.0', async () => {
       referrer TEXT,
       traffic_source TEXT NOT NULL DEFAULT 'Direct',
       campaign TEXT,
+      country_code TEXT,
+      region TEXT,
+      city TEXT,
+      latitude NUMERIC(9,6),
+      longitude NUMERIC(9,6),
       page TEXT NOT NULL DEFAULT '/',
       user_agent TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -1576,6 +1606,11 @@ app.listen(port, '0.0.0.0', async () => {
     await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS referrer TEXT')
     await pool.query("ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS traffic_source TEXT NOT NULL DEFAULT 'Direct'")
     await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS campaign TEXT')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS country_code TEXT')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS region TEXT')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS city TEXT')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS latitude NUMERIC(9,6)')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS longitude NUMERIC(9,6)')
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_created_idx ON exchange_visitor_events (created_at DESC)')
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_visitor_idx ON exchange_visitor_events (visitor_key, created_at DESC)')
     await pool.query(`CREATE TABLE IF NOT EXISTS exchange_promotions (
