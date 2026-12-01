@@ -538,7 +538,14 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-forecast-item small, .admin-forecast-caption { color: #789b94; font-size: 9px; }
 .admin-forecast-caption { margin: 14px 0 0; }
 .admin-visitor-map { display: grid; gap: 12px; }
-.admin-visitor-map svg { display: block; width: 100%; min-height: 260px; border: 1px solid #8bf5bb20; border-radius: 14px; background: radial-gradient(circle at 50% 50%, #15383c, #07171e 70%); }
+.admin-visitor-map { position: relative; min-height: 460px; overflow: hidden; border: 1px solid #8bf5bb20; border-radius: 14px; background: #d7e7e5; }
+.admin-visitor-map .leaflet-container { width: 100%; height: 460px; font: inherit; background: #b9d8d5; }
+.admin-visitor-map .leaflet-tile-pane { filter: saturate(.65) hue-rotate(130deg) brightness(.82); }
+.admin-visitor-map .leaflet-control-zoom a { color: #062019; }
+.admin-visitor-map .leaflet-popup-content-wrapper, .admin-visitor-map .leaflet-popup-tip { color: #dcece4; background: #0b2028; }
+.admin-visitor-map .leaflet-popup-content { margin: 12px 14px; font-size: 11px; line-height: 1.55; }
+.admin-visitor-map .leaflet-popup-content strong { color: #8bf5bb; }
+.admin-map-empty { position: absolute; z-index: 500; inset: auto 18px 18px; margin: 0; padding: 8px 10px; border-radius: 8px; color: #789b94; background: #07171ecc; font-size: 10px; text-align: center; }
 .admin-map-grid-line { stroke: #8bf5bb18; stroke-width: .18; stroke-dasharray: 1 1; }
 .admin-map-marker circle { fill: #8bf5bb; stroke: #d9ffe9; stroke-width: .35; filter: drop-shadow(0 0 2px #8bf5bb); }
 .admin-map-legend { display: flex; flex-wrap: wrap; gap: 7px; }

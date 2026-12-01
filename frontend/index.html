@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#07131a" />
   <title>Rate — USD to Birr</title>
   <link rel="stylesheet" href="./style/styles.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 </head>
 <body>
 <div id="root"></div>
@@ -33,6 +34,7 @@ window.fetch = (input, init = {}) => {
 };
 import React from 'https://esm.sh/react@19';
 import { createRoot } from 'https://esm.sh/react-dom@19/client';
+import L from 'https://esm.sh/leaflet@1.9.4';
 const { createElement: h, useEffect, useMemo, useRef, useState } = React;
 const money = v => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const clock = v => v ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -591,6 +593,9 @@ function AdminPortal({ email, onHome }) {
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const visitorMapRef = useRef(null);
+  const visitorMapInstance = useRef(null);
+  const visitorMapMarkers = useRef(null);
   const [dashboardHover, setDashboardHover] = useState(null);
   const [cryptoWallets, setCryptoWallets] = useState([]);
   const [walletForm, setWalletForm] = useState({ asset: 'USDC', network: 'Ethereum (ERC-20)', address: '', label: '' });
@@ -886,6 +891,24 @@ function AdminPortal({ email, onHome }) {
   useEffect(() => { loadUsers(); loadAdministrators(); loadAgents(); loadTransactions(); loadPendingOrders(); loadPromotions(); loadSupportMessages(); loadCryptoWallets(); }, []);
   useEffect(() => { loadDashboard(); loadAnalytics(); }, [dashboardPeriod]);
   useEffect(() => { const timer = setInterval(() => { loadPendingOrders(); loadTransactions(); loadSupportMessages(); loadDashboard(); loadAnalytics(); }, 8000); return () => clearInterval(timer); }, [dashboardPeriod]);
+  useEffect(() => {
+    if (section !== 'analytics' || !visitorMapRef.current || visitorMapInstance.current) return undefined;
+    const map = L.map(visitorMapRef.current, { worldCopyJump: true, minZoom: 2 }).setView([20, 15], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 7, attribution: '© OpenStreetMap contributors' }).addTo(map);
+    visitorMapMarkers.current = L.layerGroup().addTo(map);
+    visitorMapInstance.current = map;
+    window.setTimeout(() => map.invalidateSize(), 80);
+    return () => { map.remove(); visitorMapInstance.current = null; visitorMapMarkers.current = null; };
+  }, [section]);
+  useEffect(() => {
+    if (!visitorMapMarkers.current) return;
+    visitorMapMarkers.current.clearLayers();
+    (analyticsData?.locations || []).filter(item => item.latitude !== null && item.longitude !== null).forEach(item => {
+      const marker = L.circleMarker([Number(item.latitude), Number(item.longitude)], { radius: Math.min(18, 7 + Number(item.visitors || 0) * 2), color: '#d9ffe9', weight: 2, fillColor: '#39e99b', fillOpacity: .85 });
+      marker.bindPopup(`<strong>${item.country_code || 'Unknown country'}</strong><br>${item.region || item.city || 'Approximate location'}<br>${item.visitors} visitor${item.visitors === 1 ? '' : 's'} · ${item.visits} visit${item.visits === 1 ? '' : 's'}`);
+      marker.addTo(visitorMapMarkers.current);
+    });
+  }, [analyticsData?.locations]);
 
   const refreshAll = () => {
     setRefreshing(true);
@@ -1135,15 +1158,7 @@ function AdminPortal({ email, onHome }) {
 
   const analyticsSummary = analyticsData?.summary || {};
   const analyticsForecast = analyticsData?.forecast || {};
-  const analyticsMapPoint = location => ({ x: Math.max(3, Math.min(97, ((Number(location.longitude) + 180) / 360) * 100)), y: Math.max(4, Math.min(46, ((90 - Number(location.latitude)) / 180) * 50)) });
-  const analyticsMap = h('div', { className: 'admin-visitor-map' }, [
-    h('svg', { viewBox: '0 0 100 50', role: 'img', 'aria-label': 'Approximate visitor locations' }, [
-      [10, 20, 30, 40].map(y => h('line', { key: `lat-${y}`, x1: 2, y1: y, x2: 98, y2: y, className: 'admin-map-grid-line' })),
-      [20, 40, 60, 80].map(x => h('line', { key: `lng-${x}`, x1: x, y1: 2, x2: x, y2: 48, className: 'admin-map-grid-line' })),
-      (analyticsData?.locations || []).filter(item => item.latitude !== null && item.longitude !== null).map(item => { const point = analyticsMapPoint(item); return h('g', { key: item.country_code, className: 'admin-map-marker' }, [h('circle', { cx: point.x, cy: point.y, r: Math.min(2.5, 1 + Number(item.visitors || 0) / 4) }), h('title', null, `${item.country_code} · ${item.visitors} visitor${item.visitors === 1 ? '' : 's'}`)]); }),
-    ]),
-    analyticsData?.locations?.length ? h('div', { className: 'admin-map-legend' }, analyticsData.locations.map(item => h('span', { key: item.country_code }, `${item.country_code} · ${item.visitors}`))) : h('p', { className: 'admin-muted' }, 'Location data will appear as visitors connect from public IP addresses.'),
-  ]);
+  const analyticsMap = h('div', { className: 'admin-visitor-map', ref: visitorMapRef }, !analyticsData?.locations?.length && h('p', { className: 'admin-map-empty' }, 'Location data will appear as visitors connect from public IP addresses.'));
   const analyticsView = h('div', { className: 'admin-view' }, [
     h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'SITE ACTIVITY'), h('h1', null, 'Visitor analytics'), h('p', { className: 'admin-muted' }, 'Understand how people use your website, including visitors who have not created an account.')]), h('button', { className: 'admin-secondary-button', onClick: loadAnalytics, disabled: analyticsLoading }, analyticsLoading ? 'Updating…' : 'Refresh analytics')]),
     h('div', { className: 'admin-dashboard-periods' }, [['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['year', '12 months']].map(([id, label]) => h('button', { key: id, className: dashboardPeriod === id ? 'selected' : '', onClick: () => setDashboardPeriod(id) }, label))),
