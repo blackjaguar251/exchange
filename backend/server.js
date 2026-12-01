@@ -17,6 +17,7 @@ const pool = new Pool({
 })
 const refreshInterval = 3 * 60 * 60 * 1000
 const sessionDurationMs = 365 * 24 * 60 * 60 * 1000
+const analyticsSalt = process.env.ANALYTICS_SALT || process.env.DATABASE_URL || 'exchange-analytics-local-salt'
 // Keep all filesystem uploads under one canonical directory.  Receipts are
 // deliberately served through authenticated endpoints, while banners are
 // exposed through the public /uploads/banners route below.
@@ -28,6 +29,22 @@ const scryptAsync = promisify(crypto.scrypt)
 
 function sessionTokenHash(token) {
   return crypto.createHash('sha256').update(token).digest('hex')
+}
+
+function analyticsHash(value) {
+  return crypto.createHmac('sha256', analyticsSalt).update(String(value || '')).digest('hex')
+}
+
+function visitorDevice(userAgent = '') {
+  if (/bot|crawler|spider|headless/i.test(userAgent)) return 'Bot'
+  if (/tablet|ipad|playbook|silk/i.test(userAgent)) return 'Tablet'
+  if (/mobile|android|iphone|ipod/i.test(userAgent)) return 'Mobile'
+  return 'Desktop'
+}
+
+function requestIp(request) {
+  const forwarded = String(request.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  return forwarded || request.ip || request.socket?.remoteAddress || 'unknown'
 }
 
 async function createSession(account) {
@@ -56,6 +73,33 @@ app.use((_request, response, next) => {
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (_request.method === 'OPTIONS') return response.sendStatus(204)
   next()
+})
+
+app.post('/api/analytics/visit', async (request, response) => {
+  const visitorId = String(request.body?.visitorId || '').trim()
+  const page = String(request.body?.page || '/').slice(0, 300)
+  if (!/^[a-f0-9-]{16,100}$/i.test(visitorId)) return response.status(400).json({ error: 'A valid visitor id is required' })
+  try {
+    let accountEmail = null
+    const token = String(request.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    if (token) {
+      const session = await pool.query(`
+        SELECT s.account_email
+        FROM exchange_sessions s
+        WHERE s.token_hash = $1 AND s.expires_at > NOW()
+      `, [sessionTokenHash(token)])
+      accountEmail = session.rows[0]?.account_email || null
+    }
+    const userAgent = String(request.headers['user-agent'] || '').slice(0, 500)
+    await pool.query(`
+      INSERT INTO exchange_visitor_events (visitor_key, account_email, ip_fingerprint, device_type, page)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [analyticsHash(visitorId), accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), page])
+    return response.status(202).json({ ok: true })
+  } catch (error) {
+    // Analytics must never make the customer-facing site fail.
+    return response.status(202).json({ ok: false })
+  }
 })
 
 async function refreshUsdtToBirr() {
@@ -446,6 +490,57 @@ app.get('/api/admin/dashboard', requireAdmin, async (request, response) => {
     })
   } catch (error) {
     return response.status(500).json({ error: `Dashboard data unavailable: ${error.message}` })
+  }
+})
+
+app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
+  const periods = { day: '24 hours', week: '7 days', month: '30 days', year: '12 months' }
+  const period = String(request.query.period || 'week').toLowerCase()
+  const duration = periods[period] || periods.week
+  try {
+    const [summary, devices, series, recent] = await Promise.all([
+      pool.query(`
+        WITH current_visitors AS (
+          SELECT visitor_key, COUNT(*) AS visits
+          FROM exchange_visitor_events
+          WHERE created_at >= NOW() - $1::interval
+          GROUP BY visitor_key
+        )
+        SELECT COUNT(*)::int AS visits,
+               COUNT(*) FILTER (WHERE account_email IS NOT NULL)::int AS registered_visits,
+               COUNT(DISTINCT visitor_key)::int AS unique_visitors,
+               COUNT(DISTINCT visitor_key) FILTER (WHERE visitor_key IN (SELECT visitor_key FROM current_visitors WHERE visits > 1))::int AS returning_visitors,
+               COUNT(DISTINCT ip_fingerprint)::int AS ip_fingerprints
+        FROM exchange_visitor_events
+        WHERE created_at >= NOW() - $1::interval
+      `, [duration]),
+      pool.query(`
+        SELECT device_type AS device, COUNT(DISTINCT visitor_key)::int AS visitors, COUNT(*)::int AS visits
+        FROM exchange_visitor_events
+        WHERE created_at >= NOW() - $1::interval
+        GROUP BY device_type ORDER BY visitors DESC, device
+      `, [duration]),
+      pool.query(`
+        SELECT date_trunc('day', bucket)::date AS date, SUM(visits)::int AS visits, SUM(unique_visitors)::int AS unique_visitors
+        FROM (
+          SELECT date_trunc('day', created_at) AS bucket, COUNT(*) AS visits, COUNT(DISTINCT visitor_key) AS unique_visitors
+          FROM exchange_visitor_events
+          WHERE created_at >= NOW() - $1::interval
+          GROUP BY 1
+        ) daily GROUP BY bucket ORDER BY bucket
+      `, [duration]),
+      pool.query(`
+        SELECT visitor_key, MAX(ip_fingerprint) AS ip_fingerprint, MAX(device_type) AS device_type,
+               COUNT(*)::int AS visits, BOOL_OR(account_email IS NOT NULL) AS registered,
+               MAX(created_at) AS last_seen
+        FROM exchange_visitor_events
+        WHERE created_at >= NOW() - $1::interval
+        GROUP BY visitor_key ORDER BY last_seen DESC LIMIT 50
+      `, [duration]),
+    ])
+    return response.json({ period: periods[period] ? period : 'week', summary: summary.rows[0], devices: devices.rows, series: series.rows, recent: recent.rows })
+  } catch (error) {
+    return response.status(500).json({ error: `Visitor analytics unavailable: ${error.message}` })
   }
 })
 
@@ -1415,6 +1510,18 @@ app.listen(port, '0.0.0.0', async () => {
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_support_messages_status_idx ON exchange_support_messages (status, created_at DESC)')
     await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS exchange_users_phone_number_idx ON exchange_users (phone_number) WHERE phone_number IS NOT NULL')
     await pool.query('ALTER TABLE exchange_users ADD COLUMN IF NOT EXISTS adminstatus BOOLEAN NOT NULL DEFAULT FALSE')
+    await pool.query(`CREATE TABLE IF NOT EXISTS exchange_visitor_events (
+      id BIGSERIAL PRIMARY KEY,
+      visitor_key TEXT NOT NULL,
+      account_email TEXT,
+      ip_fingerprint TEXT NOT NULL,
+      device_type TEXT NOT NULL CHECK (device_type IN ('Mobile', 'Tablet', 'Desktop', 'Bot')),
+      page TEXT NOT NULL DEFAULT '/',
+      user_agent TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`)
+    await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_created_idx ON exchange_visitor_events (created_at DESC)')
+    await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_visitor_idx ON exchange_visitor_events (visitor_key, created_at DESC)')
     await pool.query(`CREATE TABLE IF NOT EXISTS exchange_promotions (
       id INTEGER PRIMARY KEY,
       topic TEXT NOT NULL DEFAULT '',

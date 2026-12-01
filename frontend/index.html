@@ -556,7 +556,7 @@ function AgentPortal({ email, onHome }) {
 
 function AdminPortal({ email, onHome }) {
   const { data, error, loading, reload } = useApi('/api/admin/rate');
-  const [section, setSectionState] = useState(() => { const saved = localStorage.getItem('exchange_admin_section'); return ['dashboard', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'].includes(saved) ? saved : 'dashboard'; });
+  const [section, setSectionState] = useState(() => { const saved = localStorage.getItem('exchange_admin_section'); return ['dashboard', 'analytics', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'].includes(saved) ? saved : 'dashboard'; });
   const [deduction, setDeduction] = useState('9');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -589,6 +589,8 @@ function AdminPortal({ email, onHome }) {
   const [dashboardPeriod, setDashboardPeriod] = useState('week');
   const [dashboardData, setDashboardData] = useState(null);
   const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [analyticsData, setAnalyticsData] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [dashboardHover, setDashboardHover] = useState(null);
   const [cryptoWallets, setCryptoWallets] = useState([]);
   const [walletForm, setWalletForm] = useState({ asset: 'USDC', network: 'Ethereum (ERC-20)', address: '', label: '' });
@@ -606,6 +608,7 @@ function AdminPortal({ email, onHome }) {
   const customerRate = raw - Number(deduction || 0);
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: '▥' },
+    { id: 'analytics', label: 'Visitor analytics', icon: '◌' },
     { id: 'crypto-wallet', label: 'Crypto wallet', icon: '₿' },
     { id: 'overview', label: 'Overview', icon: '⌂' },
     { id: 'rate', label: 'Rate & pricing', icon: '↗' },
@@ -617,7 +620,7 @@ function AdminPortal({ email, onHome }) {
     { id: 'promotions', label: 'Promotions', icon: '\u2726' },
     { id: 'settings', label: 'Settings', icon: '⚙' },
   ];
-  const priorityOrder = ['dashboard', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'];
+  const priorityOrder = ['dashboard', 'analytics', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'];
   navItems.sort((a, b) => priorityOrder.indexOf(a.id) - priorityOrder.indexOf(b.id));
   const sectionTitle = navItems.find(item => item.id === section)?.label || 'Overview';
   const setSection = nextSection => { setSectionState(nextSection); localStorage.setItem('exchange_admin_section', nextSection); };
@@ -732,6 +735,14 @@ function AdminPortal({ email, onHome }) {
       .then(result => { setDashboardData(result); setDashboardHover(null); return result; })
       .catch(() => setDashboardData(null))
       .finally(() => setDashboardLoading(false));
+  };
+  const loadAnalytics = () => {
+    setAnalyticsLoading(true);
+    return fetch(`http://localhost:3001/api/admin/analytics?period=${dashboardPeriod}`, { cache: 'no-store' })
+      .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
+      .then(result => setAnalyticsData(result))
+      .catch(() => setAnalyticsData(null))
+      .finally(() => setAnalyticsLoading(false));
   };
   const loadCryptoWallets = () => fetch('http://localhost:3001/api/admin/crypto-wallets', { cache: 'no-store' })
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
@@ -873,12 +884,12 @@ function AdminPortal({ email, onHome }) {
     if (data?.deduction !== undefined) setDeduction(String(data.deduction));
   }, [data?.deduction]);
   useEffect(() => { loadUsers(); loadAdministrators(); loadAgents(); loadTransactions(); loadPendingOrders(); loadPromotions(); loadSupportMessages(); loadCryptoWallets(); }, []);
-  useEffect(() => { loadDashboard(); }, [dashboardPeriod]);
-  useEffect(() => { const timer = setInterval(() => { loadPendingOrders(); loadTransactions(); loadSupportMessages(); loadDashboard(); }, 8000); return () => clearInterval(timer); }, [dashboardPeriod]);
+  useEffect(() => { loadDashboard(); loadAnalytics(); }, [dashboardPeriod]);
+  useEffect(() => { const timer = setInterval(() => { loadPendingOrders(); loadTransactions(); loadSupportMessages(); loadDashboard(); loadAnalytics(); }, 8000); return () => clearInterval(timer); }, [dashboardPeriod]);
 
   const refreshAll = () => {
     setRefreshing(true);
-    Promise.all([reload(), loadUsers(), loadAdministrators(), loadAgents(), loadTransactions(), loadPendingOrders(), loadPromotions(), loadSupportMessages(), loadDashboard(), loadCryptoWallets()]).finally(() => setRefreshing(false));
+    Promise.all([reload(), loadUsers(), loadAdministrators(), loadAgents(), loadTransactions(), loadPendingOrders(), loadPromotions(), loadSupportMessages(), loadDashboard(), loadAnalytics(), loadCryptoWallets()]).finally(() => setRefreshing(false));
   };
   const save = event => {
     event.preventDefault();
@@ -1122,12 +1133,29 @@ function AdminPortal({ email, onHome }) {
     ]) : supportConversations.length ? h('div', { className: 'admin-support-inbox' }, supportConversations.map(conversation => h('button', { type: 'button', className: `admin-inbox-row ${conversation.unread ? 'has-unread' : ''}`, key: conversation.email, onClick: () => openSupportConversation(conversation.email) }, [h('span', { className: 'admin-inbox-avatar' }, conversation.name.slice(0, 1).toUpperCase()), h('span', { className: 'admin-inbox-content' }, [h('span', { className: 'admin-inbox-topline' }, [h('strong', null, conversation.name), h('time', null, new Date(conversation.latest.created_at).toLocaleString())]), h('small', null, conversation.email), h('span', { className: 'admin-inbox-preview' }, conversation.latest.message || (conversation.latest.attachment_original ? `Attachment: ${conversation.latest.attachment_original}` : 'Attachment'))]), conversation.unread > 0 && h('span', { className: 'admin-inbox-unread' }, conversation.unread)]))) : h('section', { className: 'admin-message-empty' }, [h('span', null, '✉'), h('h2', null, 'No messages yet'), h('p', null, 'Customer conversations will appear here.')]),
   ]);
 
+  const analyticsSummary = analyticsData?.summary || {};
+  const analyticsView = h('div', { className: 'admin-view' }, [
+    h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'SITE ACTIVITY'), h('h1', null, 'Visitor analytics'), h('p', { className: 'admin-muted' }, 'Understand how people use your website, including visitors who have not created an account.')]), h('button', { className: 'admin-secondary-button', onClick: loadAnalytics, disabled: analyticsLoading }, analyticsLoading ? 'Updating…' : 'Refresh analytics')]),
+    h('div', { className: 'admin-dashboard-periods' }, [['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['year', '12 months']].map(([id, label]) => h('button', { key: id, className: dashboardPeriod === id ? 'selected' : '', onClick: () => setDashboardPeriod(id) }, label))),
+    h('div', { className: 'admin-dashboard-stat-grid' }, [
+      ['VISITS', analyticsSummary.visits || 0, 'Page opens recorded', '↗'],
+      ['UNIQUE VISITORS', analyticsSummary.unique_visitors || 0, 'Anonymous IDs in this period', '◎'],
+      ['RETURNING', analyticsSummary.returning_visitors || 0, 'Visitors with more than one visit', '↻'],
+      ['REGISTERED ACTIVITY', analyticsSummary.registered_visits || 0, 'Visits from signed-in users', '✓'],
+    ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card dashboard-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, analyticsLoading ? '—' : value), h('small', null, caption)]))),
+    h('div', { className: 'admin-analytics-grid' }, [
+      h('section', { className: 'admin-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'AUDIENCE MIX'), h('h2', null, 'Devices')]), h('span', { className: 'admin-live-tag' }, 'LIVE')]), analyticsData?.devices?.length ? h('div', { className: 'admin-device-list' }, analyticsData.devices.map(item => h('div', { className: 'admin-device-row', key: item.device }, [h('span', null, item.device), h('strong', null, `${item.visitors} visitors`), h('small', null, `${item.visits} visits`)]))) : h('p', { className: 'admin-muted' }, 'No visitor activity in this period.')]),
+      h('section', { className: 'admin-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'RECENT VISITORS'), h('h2', null, 'Visitor activity')]), h('span', { className: 'admin-count-tag' }, `${analyticsData?.recent?.length || 0} shown`)]), analyticsData?.recent?.length ? h('div', { className: 'admin-recent-visitor-list' }, analyticsData.recent.slice(0, 8).map(item => h('div', { className: 'admin-recent-visitor', key: item.visitor_key }, [h('div', null, [h('strong', null, item.registered ? 'Registered visitor' : 'Anonymous visitor'), h('small', null, `${item.device_type} · ${item.visits} visit${item.visits === 1 ? '' : 's'}`)]), h('time', null, dateLabel(item.last_seen))]))) : h('p', { className: 'admin-muted' }, 'No visitors recorded yet.')]),
+    ]),
+    h('p', { className: 'admin-muted admin-privacy-note' }, 'Privacy note: IP addresses are stored only as rotating-safe fingerprints for aggregate reporting. Raw IP addresses and full browser identifiers are not shown in the admin portal.'),
+  ]);
+
   const settingsView = h('div', { className: 'admin-view' }, [
     h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'WORKSPACE PREFERENCES'), h('h1', null, 'Settings'), h('p', { className: 'admin-muted' }, 'Account and dashboard information.')])]),
     h('section', { className: 'admin-panel admin-settings-card' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'SIGNED-IN ACCOUNT'), h('h2', null, 'Administrator profile')]), h('span', { className: 'admin-role role-admin' }, 'Admin')]), h('div', { className: 'admin-profile-row' }, [h('span', { className: 'admin-profile-avatar' }, (email || 'A').slice(0, 1).toUpperCase()), h('div', null, [h('strong', null, email), h('small', null, 'Administrator access')])]), h('div', { className: 'admin-setting-row' }, [h('div', null, [h('strong', null, 'Market data connection'), h('small', null, 'Rate API and database status')]), h('span', { className: `admin-connection ${error ? 'offline' : ''}` }, [h('i'), error ? 'Unavailable' : 'Connected'])]), h('div', { className: 'admin-setting-row' }, [h('div', null, [h('strong', null, 'Dashboard colors'), h('small', null, 'Exchange dark green theme')]), h('span', { className: 'admin-theme-chip' }, [h('i'), 'Active'])]), h('button', { className: 'admin-signout-button', onClick: onHome }, 'Sign out of admin dashboard')]),
   ]);
 
-  const views = { dashboard: dashboardView, 'crypto-wallet': cryptoWalletView, overview, rate: rateView, users: usersView, agents: agentsView, transactions: transactionsView, pending: pendingTransactionsView, messages: messagesView, promotions: promotionsView, settings: settingsView };
+  const views = { dashboard: dashboardView, analytics: analyticsView, 'crypto-wallet': cryptoWalletView, overview, rate: rateView, users: usersView, agents: agentsView, transactions: transactionsView, pending: pendingTransactionsView, messages: messagesView, promotions: promotionsView, settings: settingsView };
   return h('main', { className: 'admin-shell' }, [
     h('aside', { className: `admin-sidebar ${menuOpen ? 'menu-open' : ''}` }, [
       h('div', { className: 'admin-brand' }, [h('div', { className: 'admin-brand-mark' }, '↗'), h('div', null, [h('strong', null, 'rate'), h('span', null, 'exchange')]), h('button', { className: 'admin-mobile-close', onClick: () => setMenuOpen(false), 'aria-label': 'Close menu' }, '×')]),
@@ -1165,7 +1193,27 @@ function AdminPortal({ email, onHome }) {
 
 function Home({ onLogin }) { const { data, error, loading, reload } = useApi('/api/usdt-to-birr'); const rate = data ? Number(data.birr) - Number(data.deduction) : null; const [amount, setAmount] = useState('1'); const converted = useMemo(() => rate ? Number(amount || 0) * rate : 0, [amount, rate]); return h(Shell, { onHome: () => {} }, h('section', { className: 'hero' }, [h('p', { className: 'kicker' }, 'USD / USDT  TO  BIRR'), h('h1', null, 'The rate that moves with you.'), h('p', { className: 'subtitle' }, 'A clear, real-time view of today’s market rate.'), h('div', { className: 'rate-card' }, [h('div', { className: 'rate-card-top' }, [h('span', null, 'CURRENT RATE'), h('span', { className: 'source' }, 'MARKET RATE')]), h('div', { className: 'rate-value' }, [loading && !rate ? '—' : money(rate), h('small', null, 'ETB')]), h('div', { className: 'rate-foot' }, [h('span', null, '1 USD / USDT'), h('span', null, data ? `Updated ${clock(data.created_at)}` : error ? 'Offline' : 'Updating…')])]), h('div', { className: 'no-fee' }, [h('b', null, '✓'), h('span', null, [h('strong', null, 'No transaction fee'), h('small', null, 'What you see is what you get.')])]), h('section', { className: 'converter' }, [h('div', { className: 'section-heading' }, [h('div', null, [h('p', null, 'QUICK CONVERTER'), h('h2', null, 'Know your number')]), h('span', { className: `connection ${error ? 'offline' : ''}` }, [h('i'), error ? 'Offline' : 'Connected'])]), h('label', { className: 'input-wrap' }, [h('span', null, 'USD / USDT'), h('input', { inputMode: 'decimal', value: amount, onChange: e => setAmount(e.target.value) })]), h('div', { className: 'equals' }, '↓'), h('div', { className: 'result-wrap' }, [h('span', null, 'BIRR'), h('strong', null, rate ? money(converted) : '—')])]), h('div', { className: 'login-grid' }, [h('button', { className: 'login-card', onClick: () => onLogin('user') }, [h('span', null, '↗'), h('b', null, 'User login'), h('small', null, 'Upload a receipt')]), h('button', { className: 'login-card agent', onClick: () => onLogin('agent') }, [h('span', null, '◈'), h('b', null, 'Agent login'), h('small', null, 'View live database rate')])]), h('footer', null, [h('span', null, 'Market data refreshes automatically'), h('button', { onClick: reload, disabled: loading }, loading ? 'Refreshing…' : 'Refresh rate  ↻')]) ])); }
 
-function App() { const saved = (() => { try { return JSON.parse(localStorage.getItem('exchange_session') || 'null'); } catch { return null; } })(); const [page, setPage] = useState(saved?.token ? saved?.adminstatus ? 'admin' : saved?.role || 'home' : 'home'); const [role, setRole] = useState(saved?.role || null); const [email, setEmail] = useState(saved?.token ? saved?.email || '' : ''); const [name, setName] = useState(saved?.token ? saved?.name || '' : ''); const login = selected => { setRole(selected); setPage('login'); }; const done = account => { const session = { role: account.role, email: account.email, name: account.name || '', adminstatus: account.adminstatus, token: account.token, expiresAt: account.expiresAt }; localStorage.setItem('exchange_session', JSON.stringify(session)); setEmail(account.email); setName(account.name || ''); setPage(account.adminstatus ? 'admin' : account.role); }; const home = () => { try { const session = JSON.parse(localStorage.getItem('exchange_session') || 'null'); if (session?.token) fetch('http://localhost:3001/api/logout', { method: 'POST' }); } catch {} localStorage.removeItem('exchange_session'); setPage('home'); setRole(null); setEmail(''); setName(''); }; if (page === 'login') return h(Login, { role, onBack: home, onLogin: done, onRegister: () => setPage('register') }); if (page === 'register') return h(Registration, { onBack: () => setPage('login'), onRegistered: done }); if (page === 'user') return h(UserPortal, { email, name, onHome: home }); if (page === 'agent') return h(AgentPortal, { email, onHome: home }); if (page === 'admin') return h(AdminPortal, { email, onHome: home }); return h(Home, { onLogin: login }); }
+function App() {
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('exchange_session') || 'null'); } catch { return null; } })();
+  const [page, setPage] = useState(saved?.token ? saved?.adminstatus ? 'admin' : saved?.role || 'home' : 'home');
+  const [role, setRole] = useState(saved?.role || null);
+  const [email, setEmail] = useState(saved?.token ? saved?.email || '' : '');
+  const [name, setName] = useState(saved?.token ? saved?.name || '' : '');
+  useEffect(() => {
+    let visitorId = localStorage.getItem('exchange_visitor_id');
+    if (!visitorId) { visitorId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`; localStorage.setItem('exchange_visitor_id', visitorId); }
+    fetch('http://localhost:3001/api/analytics/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitorId, page: `/${page}` }) }).catch(() => {});
+  }, [page]);
+  const login = selected => { setRole(selected); setPage('login'); };
+  const done = account => { const session = { role: account.role, email: account.email, name: account.name || '', adminstatus: account.adminstatus, token: account.token, expiresAt: account.expiresAt }; localStorage.setItem('exchange_session', JSON.stringify(session)); setEmail(account.email); setName(account.name || ''); setPage(account.adminstatus ? 'admin' : account.role); };
+  const home = () => { try { const session = JSON.parse(localStorage.getItem('exchange_session') || 'null'); if (session?.token) fetch('http://localhost:3001/api/logout', { method: 'POST' }); } catch {} localStorage.removeItem('exchange_session'); setPage('home'); setRole(null); setEmail(''); setName(''); };
+  if (page === 'login') return h(Login, { role, onBack: home, onLogin: done, onRegister: () => setPage('register') });
+  if (page === 'register') return h(Registration, { onBack: () => setPage('login'), onRegistered: done });
+  if (page === 'user') return h(UserPortal, { email, name, onHome: home });
+  if (page === 'agent') return h(AgentPortal, { email, onHome: home });
+  if (page === 'admin') return h(AdminPortal, { email, onHome: home });
+  return h(Home, { onLogin: login });
+}
 createRoot(document.getElementById('root')).render(h(App));
 </script>
 </body>

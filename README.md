@@ -14,7 +14,7 @@ npm run dev
 
 Open `http://localhost:3001` (or the port set in `backend/.env`).
 
-The backend reads `DATABASE_URL`, `P2P_ARMY_API_KEY`, `BIRRTRUST_API_KEY`, `BIRRTRUST_API_URL`, and `FRONTEND_ORIGIN` from its environment. `BIRRTRUST_API_KEY` and `BIRRTRUST_API_URL` are used server-side for completed receipt verification. Never commit `backend/.env`.
+The backend reads `DATABASE_URL`, `P2P_ARMY_API_KEY`, `BIRRTRUST_API_KEY`, `BIRRTRUST_API_URL`, `FRONTEND_ORIGIN`, and an optional `ANALYTICS_SALT` from its environment. `BIRRTRUST_API_KEY` and `BIRRTRUST_API_URL` are used server-side for completed receipt verification. Set a long random `ANALYTICS_SALT` in production so visitor fingerprints cannot be reused across deployments. Never commit `backend/.env`.
 
 Uploaded assets use the canonical `backend/uploadFile` directory: public banners are stored in `backend/uploadFile/banners`, while user receipts and support attachments are stored in `backend/uploadFile/user_receipt` and are served only through authenticated API routes.
 
