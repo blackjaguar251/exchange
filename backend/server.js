@@ -42,6 +42,28 @@ function visitorDevice(userAgent = '') {
   return 'Desktop'
 }
 
+function visitorBrowser(userAgent = '') {
+  if (/Edg\//i.test(userAgent)) return 'Edge'
+  if (/Chrome\//i.test(userAgent)) return 'Chrome'
+  if (/Firefox\//i.test(userAgent)) return 'Firefox'
+  if (/Safari\//i.test(userAgent) && !/Chrome\//i.test(userAgent)) return 'Safari'
+  if (/OPR\//i.test(userAgent)) return 'Opera'
+  return 'Other'
+}
+
+function visitorOs(userAgent = '') {
+  if (/Windows/i.test(userAgent)) return 'Windows'
+  if (/Android/i.test(userAgent)) return 'Android'
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return 'iOS'
+  if (/Mac OS X/i.test(userAgent)) return 'macOS'
+  if (/Linux/i.test(userAgent)) return 'Linux'
+  return 'Other'
+}
+
+function analyticsText(value, maxLength, fallback = '') {
+  return String(value || fallback).trim().slice(0, maxLength)
+}
+
 function requestIp(request) {
   const forwarded = String(request.headers['x-forwarded-for'] || '').split(',')[0].trim()
   return forwarded || request.ip || request.socket?.remoteAddress || 'unknown'
@@ -91,10 +113,20 @@ app.post('/api/analytics/visit', async (request, response) => {
       accountEmail = session.rows[0]?.account_email || null
     }
     const userAgent = String(request.headers['user-agent'] || '').slice(0, 500)
+    const details = request.body?.details || {}
+    const language = analyticsText(details.language, 40)
+    const timezone = analyticsText(details.timezone, 80)
+    const referrer = analyticsText(details.referrer, 500)
+    const source = analyticsText(details.source, 80, 'Direct')
+    const campaign = analyticsText(details.campaign, 120)
+    const screenWidth = Math.max(0, Math.min(10000, Number(details.screenWidth) || 0))
+    const screenHeight = Math.max(0, Math.min(10000, Number(details.screenHeight) || 0))
     await pool.query(`
-      INSERT INTO exchange_visitor_events (visitor_key, account_email, ip_fingerprint, device_type, page)
-      VALUES ($1, $2, $3, $4, $5)
-    `, [analyticsHash(visitorId), accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), page])
+      INSERT INTO exchange_visitor_events
+        (visitor_key, account_email, ip_fingerprint, device_type, browser, operating_system,
+         language, timezone, screen_width, screen_height, referrer, traffic_source, campaign, page)
+      VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, 0), NULLIF($10, 0), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14)
+    `, [analyticsHash(visitorId), accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), visitorBrowser(userAgent), visitorOs(userAgent), language, timezone, screenWidth, screenHeight, referrer, source, campaign, page])
     return response.status(202).json({ ok: true })
   } catch (error) {
     // Analytics must never make the customer-facing site fail.
@@ -531,6 +563,10 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
       `, [duration]),
       pool.query(`
         SELECT visitor_key, MAX(ip_fingerprint) AS ip_fingerprint, MAX(device_type) AS device_type,
+               MAX(browser) AS browser, MAX(operating_system) AS operating_system, MAX(language) AS language,
+               MAX(timezone) AS timezone, MAX(screen_width)::int AS screen_width, MAX(screen_height)::int AS screen_height,
+               MAX(referrer) AS referrer, MAX(traffic_source) AS traffic_source, MAX(campaign) AS campaign,
+               (ARRAY_AGG(page ORDER BY created_at ASC))[1] AS landing_page,
                COUNT(*)::int AS visits, BOOL_OR(account_email IS NOT NULL) AS registered,
                MAX(created_at) AS last_seen
         FROM exchange_visitor_events
@@ -1516,10 +1552,28 @@ app.listen(port, '0.0.0.0', async () => {
       account_email TEXT,
       ip_fingerprint TEXT NOT NULL,
       device_type TEXT NOT NULL CHECK (device_type IN ('Mobile', 'Tablet', 'Desktop', 'Bot')),
+      browser TEXT NOT NULL DEFAULT 'Other',
+      operating_system TEXT NOT NULL DEFAULT 'Other',
+      language TEXT,
+      timezone TEXT,
+      screen_width INTEGER,
+      screen_height INTEGER,
+      referrer TEXT,
+      traffic_source TEXT NOT NULL DEFAULT 'Direct',
+      campaign TEXT,
       page TEXT NOT NULL DEFAULT '/',
       user_agent TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`)
+    await pool.query("ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS browser TEXT NOT NULL DEFAULT 'Other'")
+    await pool.query("ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS operating_system TEXT NOT NULL DEFAULT 'Other'")
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS language TEXT')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS timezone TEXT')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS screen_width INTEGER')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS screen_height INTEGER')
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS referrer TEXT')
+    await pool.query("ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS traffic_source TEXT NOT NULL DEFAULT 'Direct'")
+    await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS campaign TEXT')
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_created_idx ON exchange_visitor_events (created_at DESC)')
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_visitor_idx ON exchange_visitor_events (visitor_key, created_at DESC)')
     await pool.query(`CREATE TABLE IF NOT EXISTS exchange_promotions (

@@ -527,7 +527,9 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-device-row strong { margin-left: auto; color: #8bf5bb; font-size: 11px; }
 .admin-device-row small, .admin-recent-visitor small, .admin-recent-visitor time { color: #789b94; font-size: 9px; }
 .admin-recent-visitor > div { display: grid; gap: 4px; min-width: 0; }
-.admin-privacy-note { margin: 16px 2px 0; font-size: 10px; line-height: 1.6; }
+.admin-visitor-table-panel { margin-top: 16px; }
+.admin-visitor-table-panel .admin-table-wrap { overflow-x: auto; }
+.admin-visitor-table-panel table { min-width: 920px; }
 @media (max-width: 640px) {
   .admin-inbox-row { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 9px; padding: 11px; }
   .admin-inbox-avatar { width: 36px; height: 36px; }
