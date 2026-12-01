@@ -520,7 +520,7 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-thread-pdf-actions a:hover { border-color: #8bf5bb; background: #8bf5bb18; }
 .admin-attachment-error { margin: 8px 0 0; color: #f6b58b; font-size: 10px; }
 .admin-conversation-reply { grid-template-columns: minmax(0, 1fr) auto; padding-top: 12px; border-top: 1px solid #ffffff16; }
-.admin-analytics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.admin-analytics-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
 .admin-device-list, .admin-recent-visitor-list { display: grid; gap: 9px; }
 .admin-device-row, .admin-recent-visitor { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 13px; border: 1px solid #8bf5bb20; border-radius: 12px; background: #07171e66; }
 .admin-device-row span, .admin-recent-visitor strong { color: #e9f3ec; font-size: 11px; }

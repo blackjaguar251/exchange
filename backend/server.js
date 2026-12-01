@@ -106,10 +106,12 @@ app.post('/api/analytics/visit', async (request, response) => {
     const token = String(request.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
     if (token) {
       const session = await pool.query(`
-        SELECT s.account_email
+        SELECT s.account_email, u.adminstatus
         FROM exchange_sessions s
+        JOIN exchange_users u ON u.email = s.account_email
         WHERE s.token_hash = $1 AND s.expires_at > NOW()
       `, [sessionTokenHash(token)])
+      if (session.rows[0]?.adminstatus) return response.status(202).json({ ok: true, skipped: true })
       accountEmail = session.rows[0]?.account_email || null
     }
     const userAgent = String(request.headers['user-agent'] || '').slice(0, 500)
