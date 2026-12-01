@@ -626,7 +626,7 @@ function AdminPortal({ email, onHome }) {
     { id: 'promotions', label: 'Promotions', icon: '\u2726' },
     { id: 'settings', label: 'Settings', icon: '⚙' },
   ];
-  const priorityOrder = ['dashboard', 'analytics', 'crypto-wallet', 'overview', 'pending', 'messages', 'transactions', 'rate', 'promotions', 'users', 'agents', 'settings'];
+  const priorityOrder = ['dashboard', 'analytics', 'pending', 'transactions', 'messages', 'users', 'agents', 'rate', 'crypto-wallet', 'promotions', 'overview', 'settings'];
   navItems.sort((a, b) => priorityOrder.indexOf(a.id) - priorityOrder.indexOf(b.id));
   const sectionTitle = navItems.find(item => item.id === section)?.label || 'Overview';
   const setSection = nextSection => { setSectionState(nextSection); localStorage.setItem('exchange_admin_section', nextSection); };
