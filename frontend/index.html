@@ -7,6 +7,7 @@
   <title>Rate — USD to Birr</title>
   <link rel="stylesheet" href="./style/styles.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
 <div id="root"></div>
@@ -34,7 +35,7 @@ window.fetch = (input, init = {}) => {
 };
 import React from 'https://esm.sh/react@19';
 import { createRoot } from 'https://esm.sh/react-dom@19/client';
-import L from 'https://esm.sh/leaflet@1.9.4';
+const L = window.L;
 const { createElement: h, useEffect, useMemo, useRef, useState } = React;
 const money = v => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const clock = v => v ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -892,7 +893,7 @@ function AdminPortal({ email, onHome }) {
   useEffect(() => { loadDashboard(); loadAnalytics(); }, [dashboardPeriod]);
   useEffect(() => { const timer = setInterval(() => { loadPendingOrders(); loadTransactions(); loadSupportMessages(); loadDashboard(); loadAnalytics(); }, 8000); return () => clearInterval(timer); }, [dashboardPeriod]);
   useEffect(() => {
-    if (section !== 'analytics' || !visitorMapRef.current || visitorMapInstance.current) return undefined;
+    if (!L || section !== 'analytics' || !visitorMapRef.current || visitorMapInstance.current) return undefined;
     const map = L.map(visitorMapRef.current, { worldCopyJump: true, minZoom: 2 }).setView([20, 15], 2);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 7, attribution: '© OpenStreetMap contributors' }).addTo(map);
     visitorMapMarkers.current = L.layerGroup().addTo(map);
@@ -1158,7 +1159,7 @@ function AdminPortal({ email, onHome }) {
 
   const analyticsSummary = analyticsData?.summary || {};
   const analyticsForecast = analyticsData?.forecast || {};
-  const analyticsMap = h('div', { className: 'admin-visitor-map', ref: visitorMapRef }, !analyticsData?.locations?.length && h('p', { className: 'admin-map-empty' }, 'Location data will appear as visitors connect from public IP addresses.'));
+  const analyticsMap = h('div', { className: 'admin-visitor-map', ref: visitorMapRef }, !L ? h('p', { className: 'admin-map-empty' }, 'Interactive map could not load. Check the network connection and refresh.') : !analyticsData?.locations?.length && h('p', { className: 'admin-map-empty' }, 'Location data will appear as visitors connect from public IP addresses.'));
   const analyticsView = h('div', { className: 'admin-view' }, [
     h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'SITE ACTIVITY'), h('h1', null, 'Visitor analytics'), h('p', { className: 'admin-muted' }, 'Understand how people use your website, including visitors who have not created an account.')]), h('button', { className: 'admin-secondary-button', onClick: loadAnalytics, disabled: analyticsLoading }, analyticsLoading ? 'Updating…' : 'Refresh analytics')]),
     h('div', { className: 'admin-dashboard-periods' }, [['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['year', '12 months']].map(([id, label]) => h('button', { key: id, className: dashboardPeriod === id ? 'selected' : '', onClick: () => setDashboardPeriod(id) }, label))),
