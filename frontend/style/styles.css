@@ -530,6 +530,10 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-visitor-table-panel { margin-top: 16px; }
 .admin-visitor-table-panel .admin-table-wrap { overflow-x: auto; }
 .admin-visitor-table-panel table { min-width: 920px; }
+.admin-analytics-grid .admin-device-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 18px; }
+.admin-analytics-grid .admin-device-row span, .admin-analytics-grid .admin-device-row strong, .admin-analytics-grid .admin-device-row small { margin: 0; white-space: nowrap; }
+.admin-analytics-grid .admin-recent-visitor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 18px; }
+.admin-analytics-grid .admin-recent-visitor time { white-space: nowrap; }
 @media (max-width: 640px) {
   .admin-inbox-row { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 9px; padding: 11px; }
   .admin-inbox-avatar { width: 36px; height: 36px; }
@@ -541,4 +545,5 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
   .admin-analytics-grid { grid-template-columns: 1fr; }
   .admin-device-row, .admin-recent-visitor { align-items: flex-start; flex-direction: column; gap: 5px; }
   .admin-device-row strong { margin-left: 0; }
+  .admin-analytics-grid .admin-device-row, .admin-analytics-grid .admin-recent-visitor { display: flex; }
 }
