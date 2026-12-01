@@ -530,6 +530,8 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-visitor-table-panel { margin-top: 16px; }
 .admin-visitor-table-panel .admin-table-wrap { overflow-x: auto; }
 .admin-visitor-table-panel table { min-width: 920px; }
+.admin-dashboard-stat-card strong { transition: opacity .25s ease, transform .25s ease; }
+.admin-dashboard-stat-card.is-refreshing strong { opacity: .72; transform: translateY(1px); }
 .admin-analytics-grid .admin-device-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 18px; }
 .admin-analytics-grid .admin-device-row span, .admin-analytics-grid .admin-device-row strong, .admin-analytics-grid .admin-device-row small { margin: 0; white-space: nowrap; }
 .admin-analytics-grid .admin-recent-visitor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 18px; }
