@@ -1151,6 +1151,9 @@ function AdminPortal({ email, onHome }) {
       ['TRANSACTIONS', transactions.length, 'All receipt submissions', '⇄'],
       ['NEEDS REVIEW', pendingCount, 'Transfers awaiting payment or receipt', '◷'],
       ['CUSTOMER RATE', loading ? '—' : `${money(customerRate)} ETB`, 'After your adjustment', '↗'],
+      ['TOTAL PROFIT', dashboardLoading ? '—' : `${money(dashboardStats.total_profit)} USD`, 'Profit from completed agent transfers', '✓'],
+      ['COMPANY PROFIT', dashboardLoading ? '—' : `${money(companyProfit)} USD`, 'Company share after agent payout', '◆'],
+      ['AGENT PAYOUT', dashboardLoading ? '—' : `${money(dashboardStats.agent_payout)} USD`, 'Paid agent share', '◈'],
     ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, value), h('small', null, caption)]))),
     h('div', { className: 'admin-overview-grid' }, [
       h('section', { className: 'admin-panel admin-recent-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'LATEST ACTIVITY'), h('h2', null, 'Recent transactions')]), h('button', { className: 'admin-link-button', onClick: () => { setQuery(''); setSection('transactions'); } }, 'View all →')]), table(['Reference', 'Sender', 'Amount', 'Method', 'Date', 'Status'], transactionRows(transactions.slice(0, 5), true), 'admin-compact-table')]),
