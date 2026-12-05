@@ -796,4 +796,39 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
   .admin-mobile-nav-item.active .admin-mobile-nav-icon {
     color: #062019;
   }
+
+  .admin-messages-view:has(.admin-open-conversation) {
+    gap: 0;
+  }
+  .admin-messages-view:has(.admin-open-conversation) > .admin-page-intro {
+    display: none;
+  }
+  .admin-messages-view:has(.admin-open-conversation) .admin-open-conversation {
+    position: relative;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: calc(100dvh - 58px - 88px);
+    height: calc(100dvh - 58px - 88px);
+    margin: -19px -13px;
+    padding: 56px 12px 12px;
+    border: 0;
+    border-radius: 0;
+  }
+  .admin-messages-view:has(.admin-open-conversation) .admin-conversation-heading {
+    position: absolute;
+    z-index: 2;
+    top: 12px;
+    left: 12px;
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .admin-messages-view:has(.admin-open-conversation) .admin-conversation-heading > div {
+    display: none;
+  }
+  .admin-messages-view:has(.admin-open-conversation) .admin-conversation-heading .admin-secondary-button {
+    display: grid;
+    width: auto;
+    min-height: 36px;
+    padding: 8px 11px;
+  }
 }

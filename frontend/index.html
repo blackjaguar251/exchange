@@ -1157,7 +1157,7 @@ function AdminPortal({ email, onHome }) {
     ]),
   ]);
 
-  const messagesView = h('div', { className: 'admin-view' }, [
+  const messagesView = h('div', { className: 'admin-view admin-messages-view' }, [
     h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'CUSTOMER COMMUNICATION'), h('h1', null, 'Messages'), h('p', { className: 'admin-muted' }, 'Open a customer conversation to read and reply.')]), h('span', { className: 'admin-count-tag' }, `${supportMessages.filter(item => item.status === 'unread').length} unread`)]),
     selectedSupportConversation ? h('section', { className: 'admin-open-conversation' }, [
       h('div', { className: 'admin-conversation-heading' }, [h('button', { type: 'button', className: 'admin-secondary-button', onClick: () => setSelectedSupportEmail(null) }, '← Inbox'), h('div', null, [h('strong', null, selectedSupportConversation.name), h('small', null, selectedSupportConversation.email)])]),
