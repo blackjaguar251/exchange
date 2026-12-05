@@ -588,6 +588,8 @@ function AdminPortal({ email, onHome }) {
       message: new Audio('/assets/audio/status-beep.wav'),
       pending: new Audio('/assets/audio/ringtone%20request.mp3'),
     };
+    adminSounds.current.message.preload = 'auto';
+    adminSounds.current.pending.preload = 'auto';
     adminSounds.current.message.volume = 0.8;
     adminSounds.current.pending.volume = 0.9;
   }
@@ -774,11 +776,32 @@ function AdminPortal({ email, onHome }) {
     .catch(error => setWalletMessage(error.message || 'Could not load crypto wallets.'));
   const playAdminSound = type => {
     const audio = adminSounds.current?.[type];
-    if (!audio) return;
-    audio.pause();
-    audio.currentTime = 0;
-    audio.play().catch(() => {});
+    const file = type === 'message' ? 'status-beep.wav' : 'ringtone request.mp3';
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+    }
+    if (window.ReactNativeWebView?.postMessage) {
+      window.ReactNativeWebView.postMessage(JSON.stringify({
+        type: 'exchange_admin_notification',
+        notification: type,
+        sound: file,
+        soundUrl: `${window.location.origin}/assets/audio/${encodeURIComponent(file)}`,
+      }));
+    }
   };
+  useEffect(() => {
+    const unlockAdminSounds = () => Object.values(adminSounds.current || {}).forEach(audio => {
+      audio.play().then(() => { audio.pause(); audio.currentTime = 0; }).catch(() => {});
+    });
+    document.addEventListener('pointerdown', unlockAdminSounds, { once: true, passive: true });
+    document.addEventListener('touchstart', unlockAdminSounds, { once: true, passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', unlockAdminSounds);
+      document.removeEventListener('touchstart', unlockAdminSounds);
+    };
+  }, []);
   const saveCryptoWallet = event => {
     event.preventDefault();
     setWalletSaving(true);
