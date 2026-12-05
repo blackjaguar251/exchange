@@ -580,6 +580,17 @@ function AdminPortal({ email, onHome }) {
   const [supportReplyDrafts, setSupportReplyDrafts] = useState({});
   const [selectedSupportEmail, setSelectedSupportEmail] = useState(null);
   const [pendingOrders, setPendingOrders] = useState([]);
+  const previousSupportMessageIds = useRef(null);
+  const previousPendingOrderIds = useRef(null);
+  const adminSounds = useRef(null);
+  if (!adminSounds.current) {
+    adminSounds.current = {
+      message: new Audio('/assets/audio/status-beep.wav'),
+      pending: new Audio('/assets/audio/ringtone%20request.mp3'),
+    };
+    adminSounds.current.message.volume = 0.8;
+    adminSounds.current.pending.volume = 0.9;
+  }
   const [query, setQuery] = useState('');
   const [transactionFilter, setTransactionFilter] = useState('all');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -761,6 +772,13 @@ function AdminPortal({ email, onHome }) {
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
     .then(result => setCryptoWallets(result.wallets || []))
     .catch(error => setWalletMessage(error.message || 'Could not load crypto wallets.'));
+  const playAdminSound = type => {
+    const audio = adminSounds.current?.[type];
+    if (!audio) return;
+    audio.pause();
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  };
   const saveCryptoWallet = event => {
     event.preventDefault();
     setWalletSaving(true);
@@ -789,7 +807,14 @@ function AdminPortal({ email, onHome }) {
   };
   const loadSupportMessages = () => fetch('http://localhost:3001/api/admin/messages', { cache: 'no-store' })
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
-    .then(result => setSupportMessages(result.messages || []))
+    .then(result => {
+      const messages = result.messages || [];
+      const currentIds = new Set(messages.map(item => String(item.id)));
+      const previousIds = previousSupportMessageIds.current;
+      if (previousIds && messages.some(item => !previousIds.has(String(item.id)) && String(item.message || '').trim())) playAdminSound('message');
+      previousSupportMessageIds.current = currentIds;
+      setSupportMessages(messages);
+    })
     .catch(() => setSupportMessages([]));
   const updateMessageStatus = (id, status) => fetch(`http://localhost:3001/api/admin/messages/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
@@ -812,7 +837,14 @@ function AdminPortal({ email, onHome }) {
   };
   const loadPendingOrders = () => fetch('http://localhost:3001/api/admin/pending-transactions', { cache: 'no-store' })
     .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
-    .then(result => setPendingOrders(result.transactions || []))
+    .then(result => {
+      const transactions = result.transactions || [];
+      const currentIds = new Set(transactions.map(item => String(item.id)));
+      const previousIds = previousPendingOrderIds.current;
+      if (previousIds && transactions.some(item => !previousIds.has(String(item.id)))) playAdminSound('pending');
+      previousPendingOrderIds.current = currentIds;
+      setPendingOrders(transactions);
+    })
     .catch(() => setPendingOrders([]));
   const loadPromotions = () => {
     setBannerLoading(true);
@@ -1162,7 +1194,7 @@ function AdminPortal({ email, onHome }) {
     selectedSupportConversation ? h('section', { className: 'admin-open-conversation' }, [
       h('div', { className: 'admin-conversation-heading' }, [h('button', { type: 'button', className: 'admin-secondary-button', onClick: () => setSelectedSupportEmail(null) }, '← Inbox'), h('div', null, [h('strong', null, selectedSupportConversation.name), h('small', null, selectedSupportConversation.email)])]),
       h('div', { className: 'admin-conversation-thread' }, selectedSupportConversation.messages.map(renderSupportThreadMessage)),
-      h('form', { className: 'admin-reply-form admin-conversation-reply', onSubmit: event => { event.preventDefault(); sendSupportReply(selectedSupportConversation.latest.id); } }, [h('textarea', { value: supportReplyDrafts[selectedSupportConversation.latest.id] || '', onChange: event => setSupportReplyDrafts(current => ({ ...current, [selectedSupportConversation.latest.id]: event.target.value })), placeholder: `Reply to ${selectedSupportConversation.name}...`, maxLength: 2000 }), h('button', { type: 'submit', className: 'admin-primary-button', disabled: !(supportReplyDrafts[selectedSupportConversation.latest.id] || '').trim() }, 'Send reply')]),
+      h('form', { className: 'admin-reply-form admin-conversation-reply', onSubmit: event => { event.preventDefault(); sendSupportReply(selectedSupportConversation.latest.id); } }, [h('div', { className: 'admin-chat-input-wrap' }, [h('textarea', { value: supportReplyDrafts[selectedSupportConversation.latest.id] || '', onChange: event => setSupportReplyDrafts(current => ({ ...current, [selectedSupportConversation.latest.id]: event.target.value })), placeholder: `Reply to ${selectedSupportConversation.name}...`, maxLength: 2000 }), h('button', { type: 'submit', className: 'admin-chat-send-button', disabled: !(supportReplyDrafts[selectedSupportConversation.latest.id] || '').trim(), 'aria-label': 'Send reply' }, '→')])]),
     ]) : supportConversations.length ? h('div', { className: 'admin-support-inbox' }, supportConversations.map(conversation => h('button', { type: 'button', className: `admin-inbox-row ${conversation.unread ? 'has-unread' : ''}`, key: conversation.email, onClick: () => openSupportConversation(conversation.email) }, [h('span', { className: 'admin-inbox-avatar' }, conversation.name.slice(0, 1).toUpperCase()), h('span', { className: 'admin-inbox-content' }, [h('span', { className: 'admin-inbox-topline' }, [h('strong', null, conversation.name), h('time', null, new Date(conversation.latest.created_at).toLocaleString())]), h('small', null, conversation.email), h('span', { className: 'admin-inbox-preview' }, conversation.latest.message || (conversation.latest.attachment_original ? `Attachment: ${conversation.latest.attachment_original}` : 'Attachment'))]), conversation.unread > 0 && h('span', { className: 'admin-inbox-unread' }, conversation.unread)]))) : h('section', { className: 'admin-message-empty' }, [h('span', null, '✉'), h('h2', null, 'No messages yet'), h('p', null, 'Customer conversations will appear here.')]),
   ]);
 
