@@ -629,7 +629,10 @@ function AdminPortal({ email, onHome }) {
   const priorityOrder = ['dashboard', 'analytics', 'pending', 'transactions', 'messages', 'users', 'agents', 'rate', 'crypto-wallet', 'promotions', 'overview', 'settings'];
   navItems.sort((a, b) => priorityOrder.indexOf(a.id) - priorityOrder.indexOf(b.id));
   const mobileRateItem = navItems.find(item => item.id === 'rate');
-  const mobileNavItems = navItems.filter(item => !['analytics', 'overview', 'crypto-wallet', 'promotions', 'users', 'agents', 'rate'].includes(item.id));
+  const mobileOrder = ['dashboard', 'transactions', 'pending', 'messages', 'settings'];
+  const mobileNavItems = navItems
+    .filter(item => !['analytics', 'overview', 'crypto-wallet', 'promotions', 'users', 'agents', 'rate'].includes(item.id))
+    .sort((a, b) => mobileOrder.indexOf(a.id) - mobileOrder.indexOf(b.id));
   mobileNavItems.splice(1, 0, { id: 'overview-analytics', label: 'Overview & analytics', icon: '◉' });
   if (mobileRateItem) mobileNavItems.push(mobileRateItem);
   const sectionTitle = section === 'overview-analytics' ? 'Overview & analytics' : navItems.find(item => item.id === section)?.label || 'Overview';
