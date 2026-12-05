@@ -585,8 +585,8 @@ function AdminPortal({ email, onHome }) {
   const adminSounds = useRef(null);
   if (!adminSounds.current) {
     adminSounds.current = {
-      message: new Audio('/assets/audio/status-beep.wav'),
-      pending: new Audio('/assets/audio/ringtone%20request.mp3'),
+      message: new Audio('./assets/audio/status-beep.wav'),
+      pending: new Audio('./assets/audio/ringtone%20request.mp3'),
     };
     adminSounds.current.message.preload = 'auto';
     adminSounds.current.pending.preload = 'auto';
@@ -787,7 +787,7 @@ function AdminPortal({ email, onHome }) {
         type: 'exchange_admin_notification',
         notification: type,
         sound: file,
-        soundUrl: `${window.location.origin}/assets/audio/${encodeURIComponent(file)}`,
+        soundUrl: new URL(`./assets/audio/${encodeURIComponent(file)}`, document.baseURI).href,
       }));
     }
   };
@@ -834,7 +834,7 @@ function AdminPortal({ email, onHome }) {
       const messages = result.messages || [];
       const currentIds = new Set(messages.map(item => String(item.id)));
       const previousIds = previousSupportMessageIds.current;
-      if (previousIds && messages.some(item => !previousIds.has(String(item.id)) && String(item.message || '').trim())) playAdminSound('message');
+      if (previousIds && messages.some(item => !previousIds.has(String(item.id)) && (String(item.message || '').trim() || item.attachment_original))) playAdminSound('message');
       previousSupportMessageIds.current = currentIds;
       setSupportMessages(messages);
     })
