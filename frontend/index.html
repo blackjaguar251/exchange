@@ -913,7 +913,9 @@ function AdminPortal({ email, onHome }) {
     visitorMapMarkers.current.clearLayers();
     (analyticsData?.locations || []).filter(item => item.latitude !== null && item.longitude !== null).forEach(item => {
       const marker = L.circleMarker([Number(item.latitude), Number(item.longitude)], { radius: Math.min(18, 7 + Number(item.visitors || 0) * 2), color: '#d9ffe9', weight: 2, fillColor: '#39e99b', fillOpacity: .85 });
-      marker.bindPopup(`<strong>${item.country_code || 'Unknown country'}</strong><br>${item.region || item.city || 'Approximate location'}<br>${item.visitors} visitor${item.visitors === 1 ? '' : 's'} · ${item.visits} visit${item.visits === 1 ? '' : 's'}`);
+      const place = item.city || item.region || item.country_code || 'Unknown location';
+      const timezone = item.timezone || 'Time zone unavailable';
+      marker.bindPopup(`<strong>${place}</strong><br>${item.country_code || 'Unknown country'} · ${timezone}<br>${item.visitors} visitor${item.visitors === 1 ? '' : 's'} · ${item.visits} visit${item.visits === 1 ? '' : 's'}`);
       marker.addTo(visitorMapMarkers.current);
     });
   }, [analyticsData?.locations]);

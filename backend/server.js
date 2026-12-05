@@ -589,11 +589,18 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
         GROUP BY visitor_key ORDER BY last_seen DESC LIMIT 50
       `, [duration]),
       pool.query(`
-        SELECT country_code, MAX(region) AS region, MAX(city) AS city, MAX(latitude)::numeric AS latitude, MAX(longitude)::numeric AS longitude,
+        SELECT country_code, MAX(region) AS region, city, MAX(timezone) AS timezone,
+               AVG(latitude)::numeric AS latitude, AVG(longitude)::numeric AS longitude,
                COUNT(DISTINCT visitor_key)::int AS visitors, COUNT(*)::int AS visits
         FROM exchange_visitor_events
-        WHERE created_at >= NOW() - $1::interval AND country_code IS NOT NULL AND country_code <> ''
-        GROUP BY country_code ORDER BY visitors DESC, country_code
+        WHERE created_at >= NOW() - $1::interval
+          AND country_code IN (
+            'US',
+            'DZ', 'AO', 'BJ', 'BW', 'BF', 'BI', 'CV', 'CM', 'CF', 'TD', 'KM', 'CG', 'CD', 'CI', 'DJ', 'EG', 'GQ', 'ER', 'SZ', 'ET', 'GA', 'GM', 'GH', 'GN', 'GW', 'KE', 'LS', 'LR', 'LY', 'MG', 'MW', 'ML', 'MR', 'MU', 'MA', 'MZ', 'NA', 'NE', 'NG', 'RW', 'ST', 'SN', 'SC', 'SL', 'SO', 'ZA', 'SS', 'SD', 'TZ', 'TG', 'TN', 'UG', 'ZM', 'ZW',
+            'AR', 'BO', 'BR', 'CL', 'CO', 'EC', 'FK', 'GF', 'GY', 'PY', 'PE', 'SR', 'UY', 'VE'
+          )
+          AND latitude IS NOT NULL AND longitude IS NOT NULL
+        GROUP BY country_code, city ORDER BY visitors DESC, country_code, city
       `, [duration]),
     ])
     const series = seriesResult.rows
