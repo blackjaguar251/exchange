@@ -610,10 +610,12 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
                MAX(referrer) AS referrer, MAX(traffic_source) AS traffic_source, MAX(campaign) AS campaign,
                MAX(country_code) AS country_code, MAX(region) AS region, MAX(city) AS city,
                MAX(latitude)::numeric AS latitude, MAX(longitude)::numeric AS longitude,
+               COALESCE(MAX(n.note), '') AS admin_note,
                (ARRAY_AGG(page ORDER BY created_at ASC))[1] AS landing_page,
                COUNT(*)::int AS visits, BOOL_OR(account_email IS NOT NULL) AS registered,
                MAX(created_at) AS last_seen
         FROM exchange_visitor_events
+        LEFT JOIN exchange_visitor_notes n USING (visitor_key)
         WHERE created_at >= NOW() - $1::interval
         GROUP BY visitor_key ORDER BY last_seen DESC LIMIT 50
       `, [duration]),
@@ -640,6 +642,23 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
     return response.json({ period: periods[period] ? period : 'week', summary: summary.rows[0], devices: devices.rows, series, recent: recent.rows, locations: locations.rows, forecast })
   } catch (error) {
     return response.status(500).json({ error: `Visitor analytics unavailable: ${error.message}` })
+  }
+})
+
+app.put('/api/admin/analytics/visitors/:visitorKey/note', requireAdmin, async (request, response) => {
+  const visitorKey = String(request.params.visitorKey || '').trim()
+  const note = String(request.body?.note || '').trim()
+  if (!visitorKey || visitorKey.length > 128 || note.length > 500) return response.status(400).json({ error: 'Commentary must be 500 characters or fewer.' })
+  try {
+    const result = await pool.query(`
+      INSERT INTO exchange_visitor_notes (visitor_key, note, updated_at)
+      VALUES ($1, $2, NOW())
+      ON CONFLICT (visitor_key) DO UPDATE SET note = EXCLUDED.note, updated_at = NOW()
+      RETURNING visitor_key, note, updated_at
+    `, [visitorKey, note])
+    return response.json({ note: result.rows[0] })
+  } catch (error) {
+    return response.status(500).json({ error: `Visitor commentary could not be saved: ${error.message}` })
   }
 })
 
@@ -1649,6 +1668,11 @@ app.listen(port, '0.0.0.0', async () => {
     await pool.query('ALTER TABLE exchange_visitor_events ADD COLUMN IF NOT EXISTS longitude NUMERIC(9,6)')
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_created_idx ON exchange_visitor_events (created_at DESC)')
     await pool.query('CREATE INDEX IF NOT EXISTS exchange_visitor_events_visitor_idx ON exchange_visitor_events (visitor_key, created_at DESC)')
+    await pool.query(`CREATE TABLE IF NOT EXISTS exchange_visitor_notes (
+      visitor_key TEXT PRIMARY KEY,
+      note TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`)
     await pool.query(`CREATE TABLE IF NOT EXISTS exchange_promotions (
       id INTEGER PRIMARY KEY,
       topic TEXT NOT NULL DEFAULT '',
