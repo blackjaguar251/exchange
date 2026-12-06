@@ -70,10 +70,29 @@ function requestIp(request) {
   return forwarded || request.ip || request.socket?.remoteAddress || 'unknown'
 }
 
-function approximateLocation(ip) {
+const timezoneLocations = [
+  [/^America\/New_York/, { countryCode: 'US', region: 'NY', city: 'New York', latitude: 40.7128, longitude: -74.0060 }],
+  [/^America\/Detroit/, { countryCode: 'US', region: 'MI', city: 'Detroit', latitude: 42.3314, longitude: -83.0458 }],
+  [/^America\/Indiana\//, { countryCode: 'US', region: 'IN', city: 'Indianapolis', latitude: 39.7684, longitude: -86.1581 }],
+  [/^America\/Kentucky\//, { countryCode: 'US', region: 'KY', city: 'Louisville', latitude: 38.2527, longitude: -85.7585 }],
+  [/^America\/Chicago/, { countryCode: 'US', region: 'IL', city: 'Chicago', latitude: 41.8781, longitude: -87.6298 }],
+  [/^America\/Denver/, { countryCode: 'US', region: 'CO', city: 'Denver', latitude: 39.7392, longitude: -104.9903 }],
+  [/^America\/Boise/, { countryCode: 'US', region: 'ID', city: 'Boise', latitude: 43.6150, longitude: -116.2023 }],
+  [/^America\/Phoenix/, { countryCode: 'US', region: 'AZ', city: 'Phoenix', latitude: 33.4484, longitude: -112.0740 }],
+  [/^America\/Los_Angeles/, { countryCode: 'US', region: 'CA', city: 'Los Angeles', latitude: 34.0522, longitude: -118.2437 }],
+  [/^America\/(Anchorage|Adak)/, { countryCode: 'US', region: 'AK', city: 'Anchorage', latitude: 61.2181, longitude: -149.9003 }],
+  [/^Pacific\/Honolulu/, { countryCode: 'US', region: 'HI', city: 'Honolulu', latitude: 21.3069, longitude: -157.8583 }],
+]
+
+function timezoneLocation(timezone) {
+  return timezoneLocations.find(([pattern]) => pattern.test(String(timezone || '')))?.[1] || null
+}
+
+function approximateLocation(ip, timezone = '') {
   const normalized = String(ip || '').replace(/^::ffff:/, '')
   const location = geoip.lookup(normalized)
-  return location ? { countryCode: location.country || '', region: location.region || '', city: location.city || '', latitude: location.ll?.[0] || null, longitude: location.ll?.[1] || null } : { countryCode: '', region: '', city: '', latitude: null, longitude: null }
+  if (location?.ll?.length === 2) return { countryCode: location.country || '', region: location.region || '', city: location.city || '', latitude: location.ll[0], longitude: location.ll[1] }
+  return timezoneLocation(timezone) || { countryCode: '', region: '', city: '', latitude: null, longitude: null }
 }
 
 async function createSession(account) {
@@ -122,10 +141,10 @@ app.post('/api/analytics/visit', async (request, response) => {
       accountEmail = session.rows[0]?.account_email || null
     }
     const userAgent = String(request.headers['user-agent'] || '').slice(0, 500)
-    const location = approximateLocation(requestIp(request))
     const details = request.body?.details || {}
     const language = analyticsText(details.language, 40)
     const timezone = analyticsText(details.timezone, 80)
+    const location = approximateLocation(requestIp(request), timezone)
     const referrer = analyticsText(details.referrer, 500)
     const source = analyticsText(details.source, 80, 'Direct')
     const campaign = analyticsText(details.campaign, 120)
@@ -147,7 +166,7 @@ app.post('/api/analytics/visit', async (request, response) => {
       : null
     const resolvedVisitorKey = notedVisitor?.rows[0]?.visitor_key || analyticsHash(visitorId)
     const matchedLocation = notedVisitor?.rows[0]
-    const resolvedLocation = matchedLocation
+    const resolvedLocation = matchedLocation?.latitude !== null && matchedLocation?.longitude !== null
       ? { countryCode: matchedLocation.country_code, region: matchedLocation.region, city: matchedLocation.city, latitude: matchedLocation.latitude, longitude: matchedLocation.longitude }
       : location
     await pool.query(`
@@ -642,18 +661,62 @@ app.get('/api/admin/analytics', requireAdmin, async (request, response) => {
         GROUP BY visitor_key ORDER BY last_seen DESC LIMIT 50
       `, [duration]),
       pool.query(`
-        SELECT country_code, MAX(region) AS region, city, MAX(timezone) AS timezone,
-               AVG(latitude)::numeric AS latitude, AVG(longitude)::numeric AS longitude,
+        WITH located_events AS (
+          SELECT *,
+                 CASE WHEN timezone LIKE 'America/%' OR timezone = 'Pacific/Honolulu' THEN 'US' ELSE NULLIF(country_code, '') END AS map_country_code,
+                 COALESCE(NULLIF(city, ''), CASE
+                   WHEN timezone LIKE 'America/New_York%' THEN 'New York'
+                   WHEN timezone LIKE 'America/Detroit%' THEN 'Detroit'
+                   WHEN timezone LIKE 'America/Indiana/%' THEN 'Indianapolis'
+                   WHEN timezone LIKE 'America/Kentucky/%' THEN 'Louisville'
+                   WHEN timezone LIKE 'America/Chicago%' THEN 'Chicago'
+                   WHEN timezone LIKE 'America/Denver%' THEN 'Denver'
+                   WHEN timezone LIKE 'America/Boise%' THEN 'Boise'
+                   WHEN timezone LIKE 'America/Phoenix%' THEN 'Phoenix'
+                   WHEN timezone LIKE 'America/Los_Angeles%' THEN 'Los Angeles'
+                   WHEN timezone LIKE 'America/Anchorage%' OR timezone LIKE 'America/Adak%' THEN 'Anchorage'
+                   WHEN timezone LIKE 'Pacific/Honolulu%' THEN 'Honolulu'
+                 END) AS map_city,
+                 COALESCE(latitude, CASE
+                   WHEN timezone LIKE 'America/New_York%' THEN 40.7128
+                   WHEN timezone LIKE 'America/Detroit%' THEN 42.3314
+                   WHEN timezone LIKE 'America/Indiana/%' THEN 39.7684
+                   WHEN timezone LIKE 'America/Kentucky/%' THEN 38.2527
+                   WHEN timezone LIKE 'America/Chicago%' THEN 41.8781
+                   WHEN timezone LIKE 'America/Denver%' THEN 39.7392
+                   WHEN timezone LIKE 'America/Boise%' THEN 43.6150
+                   WHEN timezone LIKE 'America/Phoenix%' THEN 33.4484
+                   WHEN timezone LIKE 'America/Los_Angeles%' THEN 34.0522
+                   WHEN timezone LIKE 'America/Anchorage%' OR timezone LIKE 'America/Adak%' THEN 61.2181
+                   WHEN timezone LIKE 'Pacific/Honolulu%' THEN 21.3069
+                 END) AS map_latitude,
+                 COALESCE(longitude, CASE
+                   WHEN timezone LIKE 'America/New_York%' THEN -74.0060
+                   WHEN timezone LIKE 'America/Detroit%' THEN -83.0458
+                   WHEN timezone LIKE 'America/Indiana/%' THEN -86.1581
+                   WHEN timezone LIKE 'America/Kentucky/%' THEN -85.7585
+                   WHEN timezone LIKE 'America/Chicago%' THEN -87.6298
+                   WHEN timezone LIKE 'America/Denver%' THEN -104.9903
+                   WHEN timezone LIKE 'America/Boise%' THEN -116.2023
+                   WHEN timezone LIKE 'America/Phoenix%' THEN -112.0740
+                   WHEN timezone LIKE 'America/Los_Angeles%' THEN -118.2437
+                   WHEN timezone LIKE 'America/Anchorage%' OR timezone LIKE 'America/Adak%' THEN -149.9003
+                   WHEN timezone LIKE 'Pacific/Honolulu%' THEN -157.8583
+                 END) AS map_longitude
+          FROM exchange_visitor_events
+          WHERE created_at >= NOW() - $1::interval
+        )
+        SELECT map_country_code AS country_code, MAX(region) AS region, map_city AS city, MAX(timezone) AS timezone,
+               AVG(map_latitude)::numeric AS latitude, AVG(map_longitude)::numeric AS longitude,
                COUNT(DISTINCT visitor_key)::int AS visitors, COUNT(*)::int AS visits
-        FROM exchange_visitor_events
-        WHERE created_at >= NOW() - $1::interval
-          AND country_code IN (
+        FROM located_events
+        WHERE map_country_code IN (
             'US',
             'DZ', 'AO', 'BJ', 'BW', 'BF', 'BI', 'CV', 'CM', 'CF', 'TD', 'KM', 'CG', 'CD', 'CI', 'DJ', 'EG', 'GQ', 'ER', 'SZ', 'ET', 'GA', 'GM', 'GH', 'GN', 'GW', 'KE', 'LS', 'LR', 'LY', 'MG', 'MW', 'ML', 'MR', 'MU', 'MA', 'MZ', 'NA', 'NE', 'NG', 'RW', 'ST', 'SN', 'SC', 'SL', 'SO', 'ZA', 'SS', 'SD', 'TZ', 'TG', 'TN', 'UG', 'ZM', 'ZW',
             'AR', 'BO', 'BR', 'CL', 'CO', 'EC', 'FK', 'GF', 'GY', 'PY', 'PE', 'SR', 'UY', 'VE'
           )
-          AND latitude IS NOT NULL AND longitude IS NOT NULL
-        GROUP BY country_code, city ORDER BY visitors DESC, country_code, city
+          AND map_latitude IS NOT NULL AND map_longitude IS NOT NULL
+        GROUP BY map_country_code, map_city ORDER BY visitors DESC, map_country_code, map_city
       `, [duration]),
     ])
     const series = seriesResult.rows
