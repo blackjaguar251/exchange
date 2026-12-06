@@ -1226,8 +1226,7 @@ function AdminPortal({ email, onHome }) {
 
   const analyticsSummary = analyticsData?.summary || {};
   const analyticsForecast = analyticsData?.forecast || {};
-  const isUnitedStatesVisitor = item => String(item.country_code || '').toUpperCase() === 'US'
-    || /^America\/(New_York|Detroit|Indiana|Kentucky|Louisville|Chicago|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Adak|Honolulu)/.test(String(item.timezone || ''));
+  const isUnitedStatesVisitor = item => /^America\/(New_York|Detroit|Indiana|Kentucky|Louisville|Chicago|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Adak|Honolulu)/.test(String(item.timezone || ''));
   const analyticsMap = h('div', { className: 'admin-visitor-map', ref: visitorMapRef }, !L ? h('p', { className: 'admin-map-empty' }, 'Interactive map could not load. Check the network connection and refresh.') : !analyticsData?.locations?.length && h('p', { className: 'admin-map-empty' }, 'Location data will appear as visitors connect from public IP addresses.'));
   const analyticsView = h('div', { className: 'admin-view' }, [
     h('div', { className: 'admin-page-intro' }, [h('div', null, [h('p', { className: 'kicker' }, 'SITE ACTIVITY'), h('h1', null, 'Visitor analytics'), h('p', { className: 'admin-muted' }, 'Understand how people use your website, including visitors who have not created an account.')]), h('button', { className: 'admin-secondary-button', onClick: loadAnalytics, disabled: analyticsLoading }, analyticsLoading ? 'Updating…' : 'Refresh analytics')]),
