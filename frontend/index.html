@@ -39,6 +39,24 @@ const L = window.L;
 const { createElement: h, useEffect, useMemo, useRef, useState } = React;
 const money = v => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const clock = v => v ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+const timezoneMapLocation = timezone => {
+  const value = String(timezone || '');
+  const locations = [
+    [/^America\/New_York/, ['US', 'New York', 40.7128, -74.0060]],
+    [/^America\/Detroit/, ['US', 'Detroit', 42.3314, -83.0458]],
+    [/^America\/Indiana\//, ['US', 'Indianapolis', 39.7684, -86.1581]],
+    [/^America\/Kentucky\//, ['US', 'Louisville', 38.2527, -85.7585]],
+    [/^America\/Chicago/, ['US', 'Chicago', 41.8781, -87.6298]],
+    [/^America\/Denver/, ['US', 'Denver', 39.7392, -104.9903]],
+    [/^America\/Boise/, ['US', 'Boise', 43.6150, -116.2023]],
+    [/^America\/Phoenix/, ['US', 'Phoenix', 33.4484, -112.0740]],
+    [/^America\/Los_Angeles/, ['US', 'Los Angeles', 34.0522, -118.2437]],
+    [/^America\/(Anchorage|Adak)/, ['US', 'Anchorage', 61.2181, -149.9003]],
+    [/^Pacific\/Honolulu/, ['US', 'Honolulu', 21.3069, -157.8583]],
+  ];
+  const match = locations.find(([pattern]) => pattern.test(value))?.[1];
+  return match ? { country_code: match[0], city: match[1], latitude: match[2], longitude: match[3], timezone: value, visitors: 1, visits: 1 } : null;
+};
 
 function Shell({ children, onHome, user = false }) { return h('main', { className: 'app' }, [h('div', { className: 'glow glow-one' }), h('div', { className: 'glow glow-two' }), h('section', { className: 'page' }, [h('header', { className: `topbar ${user ? 'user-topbar' : ''}` }, [h('button', { className: 'brand brand-button', onClick: onHome }, [h('div', { className: 'brand-mark' }, '↗'), h('div', null, [h('strong', null, 'rate'), h('span', null, 'exchange')])]), h('div', { className: 'live-pill' }, [h('i'), 'LIVE'])]), children])]); }
 
@@ -974,14 +992,21 @@ function AdminPortal({ email, onHome }) {
   useEffect(() => {
     if (!visitorMapMarkers.current) return;
     visitorMapMarkers.current.clearLayers();
-    (analyticsData?.locations || []).filter(item => item.latitude !== null && item.longitude !== null).forEach(item => {
+    const locations = [...(analyticsData?.locations || [])];
+    const knownLocationKeys = new Set(locations.filter(item => item.latitude !== null && item.longitude !== null).map(item => `${item.country_code || ''}:${item.city || ''}`));
+    (analyticsData?.recent || []).forEach(visitor => {
+      const fallback = timezoneMapLocation(visitor.timezone);
+      const key = fallback && `${fallback.country_code}:${fallback.city}`;
+      if (fallback && !knownLocationKeys.has(key)) { locations.push(fallback); knownLocationKeys.add(key); }
+    });
+    locations.filter(item => item.latitude !== null && item.longitude !== null).forEach(item => {
       const marker = L.circleMarker([Number(item.latitude), Number(item.longitude)], { radius: Math.min(18, 7 + Number(item.visitors || 0) * 2), color: '#d9ffe9', weight: 2, fillColor: '#39e99b', fillOpacity: .85 });
       const place = item.city || item.region || item.country_code || 'Unknown location';
       const timezone = item.timezone || 'Time zone unavailable';
       marker.bindPopup(`<strong>${place}</strong><br>${item.country_code || 'Unknown country'} · ${timezone}<br>${item.visitors} visitor${item.visitors === 1 ? '' : 's'} · ${item.visits} visit${item.visits === 1 ? '' : 's'}`);
       marker.addTo(visitorMapMarkers.current);
     });
-  }, [analyticsData?.locations]);
+  }, [analyticsData?.locations, analyticsData?.recent]);
 
   const refreshAll = () => {
     setRefreshing(true);
