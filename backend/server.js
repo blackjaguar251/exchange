@@ -463,14 +463,43 @@ app.get('/api/admin/dashboard', requireAdmin, async (request, response) => {
   const period = periods[String(request.query.period || 'week').toLowerCase()] || periods.week
   try {
     const stats = await pool.query(`
+      WITH rate AS (
+        SELECT CASE WHEN birr > 0 THEN deduction / birr ELSE 0 END AS profit_rate
+        FROM usdtobirr
+        WHERE id = 1
+      ), profit_rows AS (
+        SELECT amount,
+               COALESCE(total_profit_amount, amount * (SELECT profit_rate FROM rate)) AS total_profit,
+               COALESCE(agent_profit_amount, amount * (SELECT profit_rate FROM rate) / 2) AS agent_payout,
+               COALESCE(profit_percentage, (SELECT profit_rate FROM rate) * 100) AS profit_percentage,
+               COALESCE(agent_profit_percentage, (SELECT profit_rate FROM rate) * 50) AS agent_profit_percentage
+        FROM exchange_pending_transactions
+        WHERE agent_transfer_status = 'sent'
+          AND agent_transfer_at >= NOW() - $1::interval
+        UNION ALL
+        SELECT r.amount,
+               r.amount * (SELECT profit_rate FROM rate),
+               r.amount * (SELECT profit_rate FROM rate) / 2,
+               (SELECT profit_rate FROM rate) * 100,
+               (SELECT profit_rate FROM rate) * 50
+        FROM exchange_receipts r
+        WHERE r.status = 'complete'
+          AND r.created_at >= NOW() - $1::interval
+          AND NOT EXISTS (
+            SELECT 1
+            FROM exchange_pending_transactions t
+            WHERE t.agent_transfer_status = 'sent'
+              AND (t.receipt_id = r.id OR t.id = r.pending_transaction_id)
+          )
+      )
       SELECT COUNT(*)::int AS transactions,
              COUNT(*) FILTER (WHERE status = 'complete')::int AS completed_transactions,
              COALESCE(SUM(amount), 0)::numeric AS volume,
              COALESCE(SUM(amount) FILTER (WHERE status = 'complete'), 0)::numeric AS completed_volume,
-             COALESCE((SELECT SUM(total_profit_amount) FROM exchange_pending_transactions WHERE agent_transfer_status = 'sent' AND agent_transfer_at >= NOW() - $1::interval), 0)::numeric AS total_profit,
-             COALESCE((SELECT SUM(agent_profit_amount) FROM exchange_pending_transactions WHERE agent_transfer_status = 'sent' AND agent_transfer_at >= NOW() - $1::interval), 0)::numeric AS agent_payout,
-             COALESCE((SELECT AVG(profit_percentage) FROM exchange_pending_transactions WHERE agent_transfer_status = 'sent' AND agent_transfer_at >= NOW() - $1::interval), 0)::numeric AS profit_percentage,
-             COALESCE((SELECT AVG(agent_profit_percentage) FROM exchange_pending_transactions WHERE agent_transfer_status = 'sent' AND agent_transfer_at >= NOW() - $1::interval), 0)::numeric AS agent_profit_percentage
+             COALESCE((SELECT SUM(total_profit) FROM profit_rows), 0)::numeric AS total_profit,
+             COALESCE((SELECT SUM(agent_payout) FROM profit_rows), 0)::numeric AS agent_payout,
+             COALESCE((SELECT AVG(profit_percentage) FROM profit_rows), 0)::numeric AS profit_percentage,
+             COALESCE((SELECT AVG(agent_profit_percentage) FROM profit_rows), 0)::numeric AS agent_profit_percentage
       FROM exchange_receipts
       WHERE created_at >= NOW() - $1::interval
     `, [period.duration])
