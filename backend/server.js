@@ -153,13 +153,16 @@ async function refreshUsdtToBirr() {
   const upstream = await fetch(p2pArmyUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-APIKEY': process.env.P2P_ARMY_API_KEY },
-    body: JSON.stringify({ market: 'bingx', fiat: 'ETB', asset: 'USDT', side: 'SELL', limit: 1, amount: 100000 }),
+    body: JSON.stringify({ market: 'bingx', fiat: 'ETB', asset: 'USDT', side: 'SELL', limit: 5, amount: 100000 }),
     signal: AbortSignal.timeout(15000),
   })
   const data = await upstream.json().catch(() => ({}))
-  if (!upstream.ok || !data.ads?.[0]?.price) throw new Error(data?.errText || 'No BingX P2P price returned')
+  if (!upstream.ok || !data.ads?.[4]?.price) throw new Error(data?.errText || 'Fewer than five BingX P2P sell prices returned')
 
-  const price = Number(data.ads[0].price)
+  const fifthSellPrice = Number(data.ads[4].price)
+  if (!Number.isFinite(fifthSellPrice) || fifthSellPrice <= 0) throw new Error('The fifth BingX P2P sell price is invalid')
+  const lowerPrice = Math.floor(fifthSellPrice)
+  const price = fifthSellPrice - lowerPrice >= 0.5 ? lowerPrice + 1 : lowerPrice
   await pool.query(`
     INSERT INTO usdtobirr (id, usdt, birr)
     VALUES (1, 1, $1)
