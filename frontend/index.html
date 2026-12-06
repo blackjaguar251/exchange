@@ -761,7 +761,7 @@ function AdminPortal({ email, onHome }) {
     return fetch(`http://localhost:3001/api/admin/dashboard?period=${dashboardPeriod}`, { cache: 'no-store' })
       .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
       .then(result => { setDashboardData(result); setDashboardHover(null); return result; })
-      .catch(() => setDashboardData(null))
+      .catch(() => {})
       .finally(() => setDashboardLoading(false));
   };
   const loadAnalytics = () => {
@@ -769,7 +769,7 @@ function AdminPortal({ email, onHome }) {
     return fetch(`http://localhost:3001/api/admin/analytics?period=${dashboardPeriod}`, { cache: 'no-store' })
       .then(async response => { const result = await response.json(); if (!response.ok) throw Error(result.error); return result; })
       .then(result => { setAnalyticsData(result); setVisitorNotes(current => Object.fromEntries((result.recent || []).map(item => [item.visitor_key, current[item.visitor_key] ?? item.admin_note ?? '']))); })
-      .catch(() => setAnalyticsData(null))
+      .catch(() => {})
       .finally(() => setAnalyticsLoading(false));
   };
   const saveVisitorNote = visitorKey => {
@@ -1147,7 +1147,7 @@ function AdminPortal({ email, onHome }) {
       ['COMPANY PROFIT', `${money(companyProfit)} USD`, 'Company share after agent payout', '◆'],
       ['AGENT PAYOUT', `${money(dashboardStats.agent_payout)} USD`, `${Number(dashboardStats.agent_profit_percentage || 0).toFixed(2)}% agent share`, '◈'],
       ['TRANSACTIONS', dashboardStats.transactions || 0, `${dashboardStats.completed_transactions || 0} completed`, '⇄'],
-    ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card dashboard-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, dashboardLoading ? '—' : value), h('small', null, caption)]))),
+    ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card dashboard-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, dashboardData ? value : '—'), h('small', null, caption)]))),
     h('section', { className: 'admin-panel admin-dashboard-chart-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'TRANSACTION PERFORMANCE'), h('h2', null, 'Money transacted over time')]), h('span', { className: 'admin-live-tag' }, dashboardData ? `LIVE · ${dashboardPeriod.toUpperCase()}` : 'LOADING')]), dashboardGraph, h('div', { className: 'admin-dashboard-legend' }, [h('span', null, [h('i'), 'Transaction volume']), h('small', null, 'Amounts shown in USD / USDT')])]),
     h('section', { className: 'admin-panel admin-dashboard-agents' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'TEAM EARNINGS'), h('h2', null, 'Agent payout ledger')]), h('span', { className: 'admin-count-tag' }, `${(dashboardData?.agents || []).length} agents`)]), h('p', { className: 'admin-muted admin-dashboard-note' }, 'Each transfer stores the live profit percentage; the agent receives half of the resulting profit.'), table(['Agent', 'Transfers', 'Volume', 'Total profit', 'Agent payout'], (dashboardData?.agents || []).length ? (dashboardData.agents || []).map(agent => h('tr', { key: agent.email }, [h('td', null, h('div', { className: 'admin-person-cell' }, [h('strong', null, agent.name), h('small', null, agent.email === 'unassigned' ? 'Unassigned' : agent.email)])), h('td', null, agent.transactions), h('td', null, `${money(agent.volume)} USD`), h('td', null, `${money(agent.total_profit)} USD`), h('td', null, `${money(agent.payout)} USD`)])) : [h('tr', { key: 'empty-dashboard-agents' }, h('td', { colSpan: 5, className: 'admin-empty-cell' }, 'No completed agent payouts in this period.'))], 'admin-compact-table')])
   ]);
@@ -1159,9 +1159,9 @@ function AdminPortal({ email, onHome }) {
       ['TRANSACTIONS', transactions.length, 'All receipt submissions', '⇄'],
       ['NEEDS REVIEW', pendingCount, 'Transfers awaiting payment or receipt', '◷'],
       ['CUSTOMER RATE', loading ? '—' : `${money(customerRate)} ETB`, 'After your adjustment', '↗'],
-      ['TOTAL PROFIT', dashboardLoading ? '—' : `${money(dashboardStats.total_profit)} USD`, 'Profit from completed exchange transactions', '✓'],
-      ['COMPANY PROFIT', dashboardLoading ? '—' : `${money(companyProfit)} USD`, 'Company share after agent payout', '◆'],
-      ['AGENT PAYOUT', dashboardLoading ? '—' : `${money(dashboardStats.agent_payout)} USD`, 'Paid agent share', '◈'],
+      ['TOTAL PROFIT', dashboardData ? `${money(dashboardStats.total_profit)} USD` : '—', 'Profit from completed exchange transactions', '✓'],
+      ['COMPANY PROFIT', dashboardData ? `${money(companyProfit)} USD` : '—', 'Company share after agent payout', '◆'],
+      ['AGENT PAYOUT', dashboardData ? `${money(dashboardStats.agent_payout)} USD` : '—', 'Paid agent share', '◈'],
     ].map(([label, value, caption, icon]) => h('article', { className: 'admin-stat-card', key: label }, [h('div', { className: 'admin-stat-top' }, [h('span', null, label), h('i', null, icon)]), h('strong', null, value), h('small', null, caption)]))),
     h('div', { className: 'admin-overview-grid' }, [
       h('section', { className: 'admin-panel admin-recent-panel' }, [h('div', { className: 'admin-panel-heading' }, [h('div', null, [h('p', { className: 'kicker' }, 'LATEST ACTIVITY'), h('h2', null, 'Recent transactions')]), h('button', { className: 'admin-link-button', onClick: () => { setQuery(''); setSection('transactions'); } }, 'View all →')]), table(['Reference', 'Sender', 'Amount', 'Method', 'Date', 'Status'], transactionRows(transactions.slice(0, 5), true), 'admin-compact-table')]),
