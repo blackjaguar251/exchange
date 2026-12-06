@@ -133,26 +133,30 @@ app.post('/api/analytics/visit', async (request, response) => {
     const screenHeight = Math.max(0, Math.min(10000, Number(details.screenHeight) || 0))
     const notedVisitor = screenWidth > 0 && screenHeight > 0 && timezone
       ? await pool.query(`
-          SELECT e.visitor_key
+          SELECT e.visitor_key, e.country_code, e.region, e.city, e.latitude, e.longitude
           FROM exchange_visitor_events e
           JOIN exchange_visitor_notes n USING (visitor_key)
           WHERE n.note <> ''
             AND e.screen_width = $1
             AND e.screen_height = $2
             AND e.timezone = $3
-          GROUP BY e.visitor_key, n.updated_at
+          GROUP BY e.visitor_key, e.country_code, e.region, e.city, e.latitude, e.longitude, n.updated_at
           ORDER BY n.updated_at DESC
           LIMIT 1
         `, [screenWidth, screenHeight, timezone])
       : null
     const resolvedVisitorKey = notedVisitor?.rows[0]?.visitor_key || analyticsHash(visitorId)
+    const matchedLocation = notedVisitor?.rows[0]
+    const resolvedLocation = matchedLocation
+      ? { countryCode: matchedLocation.country_code, region: matchedLocation.region, city: matchedLocation.city, latitude: matchedLocation.latitude, longitude: matchedLocation.longitude }
+      : location
     await pool.query(`
       INSERT INTO exchange_visitor_events
         (visitor_key, account_email, ip_fingerprint, device_type, browser, operating_system,
          language, timezone, screen_width, screen_height, referrer, traffic_source, campaign,
          country_code, region, city, latitude, longitude, page)
       VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, 0), NULLIF($10, 0), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), $17, $18, $19)
-    `, [resolvedVisitorKey, accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), visitorBrowser(userAgent), visitorOs(userAgent), language, timezone, screenWidth, screenHeight, referrer, source, campaign, location.countryCode, location.region, location.city, location.latitude, location.longitude, page])
+    `, [resolvedVisitorKey, accountEmail, analyticsHash(requestIp(request)), visitorDevice(userAgent), visitorBrowser(userAgent), visitorOs(userAgent), language, timezone, screenWidth, screenHeight, referrer, source, campaign, resolvedLocation.countryCode, resolvedLocation.region, resolvedLocation.city, resolvedLocation.latitude, resolvedLocation.longitude, page])
     return response.status(202).json({ ok: true })
   } catch (error) {
     // Analytics must never make the customer-facing site fail.
