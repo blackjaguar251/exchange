@@ -535,6 +535,10 @@ footer { margin-top: 25px; color: #668983; font-size: 10px; } footer button { pa
 .admin-visitor-table-panel { margin-top: 16px; }
 .admin-visitor-table-panel .admin-table-wrap { overflow-x: auto; }
 .admin-visitor-table-panel table { min-width: 920px; }
+.admin-visitor-us-row,
+.admin-visitor-us-row td,
+.admin-visitor-us-row strong,
+.admin-visitor-us-row small { color: #ff6b6b !important; }
 .admin-forecast-panel, .admin-map-panel { margin-top: 16px; }
 .admin-forecast-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .admin-forecast-item { display: grid; gap: 5px; padding: 14px; border: 1px solid #8bf5bb20; border-radius: 12px; background: #07171e66; }
